@@ -351,8 +351,11 @@ fun VestiaAppScaffold(
                                 viewModel.toggleFittingLayer(garment)
                                 currentTab = VestiaTab.FITTING
                             },
-                            onUpdateGarmentPhoto = { garmentId, photoUri, statusNote ->
-                                viewModel.updateGarmentPhoto(garmentId, photoUri, statusNote)
+                            onUpdateGarmentPhoto = { garmentId, photoUri, bitmap, statusNote ->
+                                viewModel.updateGarmentPhotoWithAutoTag(garmentId, photoUri, bitmap, statusNote)
+                            },
+                            onUpdateGarmentTags = { garmentId, tags ->
+                                viewModel.updateGarmentStyleTags(garmentId, tags)
                             }
                         )
 
@@ -376,8 +379,8 @@ fun VestiaAppScaffold(
                             },
                             onResetStage = { isFlatLay -> viewModel.resetStageTransforms(isFlatLay) },
                             onUserBodyPhotoChanged = { uri -> viewModel.setUserBodyPhotoUri(uri) },
-                            onUpdateGarmentPhoto = { garmentId, photoUri, statusNote ->
-                                viewModel.updateGarmentPhoto(garmentId, photoUri, statusNote)
+                            onUpdateGarmentPhoto = { garmentId, photoUri, bitmap, statusNote ->
+                                viewModel.updateGarmentPhotoWithAutoTag(garmentId, photoUri, bitmap, statusNote)
                             },
                             onToggleLayer = { viewModel.toggleFittingLayer(it) },
                             onApplyDailyLook = { viewModel.applyDailyLookToFittingRoom() },
@@ -472,7 +475,7 @@ fun VestiaAppScaffold(
                 visionLoading = visionLoading,
                 visionError = visionError,
                 onAnalyzePhoto = { bitmap -> viewModel.autoCatalogGarmentFromPhoto(bitmap) },
-                onSave = { name, category, subcategory, fabric, brand, colorHex, colorName, season, formality, thermalWeight, careGuide, editorialNotes, photoUri ->
+                onSave = { name, category, subcategory, fabric, brand, colorHex, colorName, season, formality, thermalWeight, careGuide, editorialNotes, photoUri, styleTags ->
                     viewModel.addGarment(
                         name = name,
                         category = category,
@@ -487,6 +490,7 @@ fun VestiaAppScaffold(
                         careGuide = careGuide,
                         editorialNotes = editorialNotes,
                         photoUri = photoUri,
+                        styleTags = styleTags,
                         onSuccess = { showAddGarmentSheet = false }
                     )
                 }

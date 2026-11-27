@@ -141,6 +141,10 @@
           "type": "string",
           "description": "Optional local photo URI reference."
         },
+        "styleTags": {
+          "type": "array",
+          "description": "Optional ML-assigned and user-curated clothing tags (up to 8, e.g., FORMAL, CASUAL, WINTER, SUMMER)."
+        },
         "archived": {
           "type": "boolean",
           "description": "Whether garment is stored in seasonal archive."

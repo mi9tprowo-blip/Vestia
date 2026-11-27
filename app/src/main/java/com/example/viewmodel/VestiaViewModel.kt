@@ -17,6 +17,7 @@ import com.example.model.DailyLookRecommendation
 import com.example.model.Garment
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
+import com.example.model.GarmentStyleTag
 import com.example.model.GarmentVisionDraft
 import com.example.model.MannequinModel
 import com.example.model.NotificationKind
@@ -230,9 +231,13 @@ class VestiaViewModel(
         careGuide: String,
         editorialNotes: String,
         photoUri: String?,
+        styleTags: List<String>,
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
+            val resolvedTags = GarmentStyleTag.normalize(styleTags).ifEmpty {
+                GarmentStyleTag.deriveBaselineTags(formality, season, thermalWeight)
+            }
             val result = repository.addGarment(
                 name = name,
                 category = category,
@@ -246,11 +251,12 @@ class VestiaViewModel(
                 thermalWeight = thermalWeight,
                 careGuide = careGuide,
                 editorialNotes = editorialNotes,
-                photoUri = photoUri
+                photoUri = photoUri,
+                styleTags = resolvedTags
             )
             result.onSuccess {
                 _visionDraft.value = null
-                _statusMessage.value = "Capo salvato e sincronizzato nel cloud."
+                _statusMessage.value = "Capo salvato con ${resolvedTags.size} tag stile."
                 onSuccess()
             }.onFailure { err ->
                 _statusMessage.value = err.localizedMessage ?: "Impossibile salvare il capo."
@@ -361,14 +367,46 @@ class VestiaViewModel(
         }
     }
 
-    fun updateGarmentPhoto(garmentId: String, photoUri: String, statusNote: String) {
+    fun updateGarmentPhotoWithAutoTag(
+        garmentId: String,
+        photoUri: String,
+        bitmap: Bitmap?,
+        statusNote: String
+    ) {
         viewModelScope.launch {
-            repository.updateGarmentPhoto(garmentId, photoUri)
+            val autoTags: List<String>? = if (bitmap != null) {
+                try {
+                    stylistRepository.autoTagGarmentPhoto(bitmap).takeIf { it.isNotEmpty() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(VM_TAG, "ML auto-tagging on photo upload skipped due to error", e)
+                    null
+                }
+            } else {
+                null
+            }
+
+            repository.updateGarmentPhoto(garmentId, photoUri, autoTags)
                 .onSuccess {
-                    _statusMessage.value = statusNote
+                    _statusMessage.value = if (!autoTags.isNullOrEmpty()) {
+                        val labels = autoTags.joinToString(", ") { GarmentStyleTag.displayLabel(it) }
+                        "Foto aggiornata e tag ML assegnati: $labels"
+                    } else {
+                        statusNote
+                    }
                 }
                 .onFailure { err ->
                     _statusMessage.value = err.localizedMessage ?: "Impossibile aggiornare la foto del capo."
+                }
+        }
+    }
+
+    fun updateGarmentStyleTags(garmentId: String, styleTags: List<String>) {
+        viewModelScope.launch {
+            repository.updateGarmentStyleTags(garmentId, styleTags)
+                .onFailure { err ->
+                    _statusMessage.value = err.localizedMessage ?: "Impossibile aggiornare i tag."
                 }
         }
     }

@@ -6,6 +6,7 @@ import com.example.model.BodySilhouette
 import com.example.model.Garment
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
+import com.example.model.GarmentStyleTag
 import com.example.model.MannequinModel
 import com.example.model.NotificationKind
 import com.example.model.SavedOutfit
@@ -47,12 +48,18 @@ interface VestiaDataSource {
         thermalWeight: Int,
         careGuide: String,
         editorialNotes: String,
-        photoUri: String? = null
+        photoUri: String? = null,
+        styleTags: List<String> = emptyList()
     ): Result<String>
 
     suspend fun recordGarmentWorn(garmentId: String): Result<Unit>
     suspend fun recordOutfitWorn(garmentIds: List<String>, outfitId: String? = null): Result<Unit>
-    suspend fun updateGarmentPhoto(garmentId: String, photoUri: String): Result<Unit>
+    suspend fun updateGarmentPhoto(
+        garmentId: String,
+        photoUri: String,
+        styleTags: List<String>? = null
+    ): Result<Unit>
+    suspend fun updateGarmentStyleTags(garmentId: String, styleTags: List<String>): Result<Unit>
     suspend fun setGarmentArchived(garmentId: String, archived: Boolean): Result<Unit>
     suspend fun deleteGarment(garmentId: String): Result<Unit>
 
@@ -181,10 +188,12 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
         thermalWeight: Int,
         careGuide: String,
         editorialNotes: String,
-        photoUri: String?
+        photoUri: String?,
+        styleTags: List<String>
     ): Result<String> {
         val id = "prev_${UUID.randomUUID().toString().take(8)}"
         val now = Timestamp.now()
+        val normalizedTags = GarmentStyleTag.normalize(styleTags)
         val garment = Garment(
             id = id,
             userId = previewUid,
@@ -201,6 +210,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
             careGuide = careGuide.trim().take(300),
             editorialNotes = editorialNotes.trim().take(400),
             photoUri = photoUri,
+            styleTags = normalizedTags,
             archived = false,
             wearCount = 0,
             lastWornAt = null,
@@ -237,11 +247,34 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
         return Result.success(Unit)
     }
 
-    override suspend fun updateGarmentPhoto(garmentId: String, photoUri: String): Result<Unit> {
+    override suspend fun updateGarmentPhoto(
+        garmentId: String,
+        photoUri: String,
+        styleTags: List<String>?
+    ): Result<Unit> {
         val now = Timestamp.now()
         val safeUri = photoUri.trim().take(500)
+        val normalizedTags = styleTags?.let { GarmentStyleTag.normalize(it) }
         garmentsFlow.value = garmentsFlow.value.map { g ->
-            if (g.id == garmentId) g.copy(photoUri = safeUri, updatedAt = now) else g
+            if (g.id == garmentId) {
+                g.copy(
+                    photoUri = safeUri,
+                    styleTags = normalizedTags ?: g.styleTags,
+                    updatedAt = now
+                )
+            } else g
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateGarmentStyleTags(
+        garmentId: String,
+        styleTags: List<String>
+    ): Result<Unit> {
+        val now = Timestamp.now()
+        val normalized = GarmentStyleTag.normalize(styleTags)
+        garmentsFlow.value = garmentsFlow.value.map { g ->
+            if (g.id == garmentId) g.copy(styleTags = normalized, updatedAt = now) else g
         }
         return Result.success(Unit)
     }
@@ -344,6 +377,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
                 thermalWeight = 5,
                 careGuide = "Riposo 48h su gruccia sagomata in cedro; spazzolare delicatamente.",
                 editorialNotes = "Spalla costruita morbida, ideale sopra maglieria fine o camicia.",
+                styleTags = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.WINTER.name, GarmentStyleTag.BUSINESS.name),
                 createdAt = now,
                 updatedAt = now
             ),
@@ -362,6 +396,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
                 thermalWeight = 3,
                 careGuide = "Riposo 48h e vapore verticale leggero.",
                 editorialNotes = "Revers classico, versatile dal business al serale discreto.",
+                styleTags = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.BUSINESS.name, GarmentStyleTag.SPRING_AUTUMN.name),
                 createdAt = now,
                 updatedAt = now
             ),
@@ -380,6 +415,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
                 thermalWeight = 2,
                 careGuide = "Lavaggio delicato a 30 gradi, stiratura a vapore su tessuto umido.",
                 editorialNotes = "Collo italiano morbido con bottoni in madreperla.",
+                styleTags = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.SUMMER.name, GarmentStyleTag.MINIMAL.name),
                 createdAt = now,
                 updatedAt = now
             ),
@@ -398,6 +434,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
                 thermalWeight = 4,
                 careGuide = "Riposo 24h piegato in piano; non appendere.",
                 editorialNotes = "Finezza rasata, perfetto sotto capospalla scuri.",
+                styleTags = listOf(GarmentStyleTag.SMART_CASUAL.name, GarmentStyleTag.WINTER.name, GarmentStyleTag.CASUAL.name),
                 createdAt = now,
                 updatedAt = now
             ),
@@ -416,6 +453,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
                 thermalWeight = 3,
                 careGuide = "Riposo 48h appeso per la piega con pinze foderate.",
                 editorialNotes = "Vita regolare con caduta dritta e risvolto 4cm.",
+                styleTags = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.BUSINESS.name, GarmentStyleTag.MINIMAL.name),
                 createdAt = now,
                 updatedAt = now
             ),
@@ -434,6 +472,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
                 thermalWeight = 2,
                 careGuide = "Tendiscarpe in legno di cedro dopo ogni utilizzo.",
                 editorialNotes = "Suola in cuoio cucita Blake, linea affusolata.",
+                styleTags = listOf(GarmentStyleTag.SMART_CASUAL.name, GarmentStyleTag.CASUAL.name, GarmentStyleTag.SPRING_AUTUMN.name),
                 createdAt = now,
                 updatedAt = now
             )

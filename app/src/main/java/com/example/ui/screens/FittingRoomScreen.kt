@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -100,7 +101,7 @@ fun FittingRoomScreen(
     ) -> Unit,
     onResetStage: (isFlatLay: Boolean) -> Unit,
     onUserBodyPhotoChanged: (String?) -> Unit,
-    onUpdateGarmentPhoto: (garmentId: String, photoUri: String, statusNote: String) -> Unit,
+    onUpdateGarmentPhoto: (garmentId: String, photoUri: String, bitmap: Bitmap?, statusNote: String) -> Unit,
     onToggleLayer: (Garment) -> Unit,
     onApplyDailyLook: () -> Unit,
     onSaveOutfit: (title: String, occasion: String) -> Unit,
@@ -158,7 +159,7 @@ fun FittingRoomScreen(
                 if (bitmap != null) {
                     val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
                     val finalUri = result.cutoutUri.toString()
-                    onUpdateGarmentPhoto(target.id, finalUri, result.statusNote)
+                    onUpdateGarmentPhoto(target.id, finalUri, bitmap, result.statusNote)
                     val targetCat = GarmentCategory.fromRaw(target.category)
                     if (fittingState.selectedLayers[targetCat]?.id != target.id) {
                         onToggleLayer(target.copy(photoUri = finalUri))

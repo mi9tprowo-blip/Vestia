@@ -94,6 +94,68 @@ enum class GarmentSeason(val labelIt: String) {
     }
 }
 
+enum class GarmentStyleTag(val labelIt: String) {
+    FORMAL("Formale"),
+    CASUAL("Casual"),
+    BUSINESS("Business"),
+    EVENING("Sera"),
+    SMART_CASUAL("Smart Casual"),
+    WINTER("Inverno"),
+    SUMMER("Estate"),
+    SPRING_AUTUMN("Mezza Stagione"),
+    OUTDOOR("Esterni"),
+    MINIMAL("Essenziale");
+
+    companion object {
+        fun fromRaw(raw: String?): GarmentStyleTag? {
+            val key = raw?.trim()?.uppercase()?.replace('-', '_')?.replace(' ', '_') ?: return null
+            return entries.firstOrNull { it.name == key } ?: when (key) {
+                "FORMALE", "ELEGANT", "ELEGANTE", "SARTORIALE", "TAILORED" -> FORMAL
+                "QUOTIDIANO", "RELAXED", "LEISURE" -> CASUAL
+                "UFFICIO", "OFFICE", "WORKWEAR" -> BUSINESS
+                "SERA", "GALA", "COCKTAIL", "CERIMONIA" -> EVENING
+                "SMART", "CHIC" -> SMART_CASUAL
+                "INVERNO", "INVERNALE", "AUTUMN_WINTER", "COLD" -> WINTER
+                "ESTATE", "ESTIVO", "SPRING_SUMMER", "WARM" -> SUMMER
+                "MEZZA_STAGIONE", "PRIMAVERA", "AUTUNNO", "SPRING", "AUTUMN", "TRANSITIONAL" -> SPRING_AUTUMN
+                "ESTERNI", "OUTERWEAR", "RAIN", "TRAVEL" -> OUTDOOR
+                "ESSENZIALE", "CAPSULE", "BASIC", "CLASSIC" -> MINIMAL
+                else -> null
+            }
+        }
+
+        fun normalize(rawTags: List<String>): List<String> =
+            rawTags.mapNotNull { fromRaw(it)?.name }.distinct().take(8)
+
+        fun displayLabel(rawTag: String): String =
+            fromRaw(rawTag)?.labelIt ?: rawTag.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+
+        fun deriveBaselineTags(
+            formality: Int,
+            season: GarmentSeason,
+            thermalWeight: Int
+        ): List<String> = buildList {
+            when {
+                formality >= 8 -> {
+                    add(FORMAL.name)
+                    add(BUSINESS.name)
+                }
+                formality in 5..7 -> add(SMART_CASUAL.name)
+                else -> add(CASUAL.name)
+            }
+            when (season) {
+                GarmentSeason.AUTUMN_WINTER -> add(WINTER.name)
+                GarmentSeason.SPRING_SUMMER -> add(SUMMER.name)
+                GarmentSeason.ALL_SEASON -> {
+                    if (thermalWeight >= 4) add(WINTER.name)
+                    else if (thermalWeight <= 2) add(SUMMER.name)
+                    else add(SPRING_AUTUMN.name)
+                }
+            }
+        }.distinct().take(8)
+    }
+}
+
 enum class NotificationKind(val labelIt: String) {
     DAILY_LOOK("Look del Giorno"),
     FIBER_REST("Atelier Care"),
@@ -142,6 +204,7 @@ data class Garment(
     val careGuide: String = "",
     val editorialNotes: String = "",
     val photoUri: String? = null,
+    val styleTags: List<String> = emptyList(),
     val archived: Boolean = false,
     val wearCount: Int = 0,
     val lastWornAt: Timestamp? = null,
@@ -210,7 +273,8 @@ data class GarmentVisionDraft(
     val formality: Int,
     val thermalWeight: Int,
     val careGuide: String,
-    val editorialNotes: String
+    val editorialNotes: String,
+    val styleTags: List<String> = emptyList()
 )
 
 enum class ShoppingVerdictLevel(val labelIt: String) {

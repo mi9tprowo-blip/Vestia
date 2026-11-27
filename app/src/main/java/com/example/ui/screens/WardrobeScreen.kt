@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,6 +79,7 @@ import com.example.model.DailyLookRecommendation
 import com.example.model.Garment
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
+import com.example.model.GarmentStyleTag
 import com.example.model.UiState
 import com.example.model.WeatherSnapshot
 import com.example.ui.theme.ArchitecturalInk
@@ -116,11 +118,13 @@ fun WardrobeScreen(
     onToggleArchive: (Garment) -> Unit,
     onDeleteGarment: (Garment) -> Unit,
     onAddGarmentToFitting: (Garment) -> Unit,
-    onUpdateGarmentPhoto: (garmentId: String, photoUri: String, statusNote: String) -> Unit
+    onUpdateGarmentPhoto: (garmentId: String, photoUri: String, bitmap: Bitmap?, statusNote: String) -> Unit,
+    onUpdateGarmentTags: (garmentId: String, styleTags: List<String>) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedFilter by remember { mutableStateOf(WardrobeFilter.ALL) }
+    var selectedStyleTag by remember { mutableStateOf<GarmentStyleTag?>(null) }
     var inspectedGarment by remember { mutableStateOf<Garment?>(null) }
     var cutoutProcessing by remember { mutableStateOf(false) }
 
@@ -135,7 +139,7 @@ fun WardrobeScreen(
                 if (bitmap != null) {
                     val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
                     val finalUri = result.cutoutUri.toString()
-                    onUpdateGarmentPhoto(target.id, finalUri, result.statusNote)
+                    onUpdateGarmentPhoto(target.id, finalUri, bitmap, result.statusNote)
                     inspectedGarment = target.copy(photoUri = finalUri)
                 }
                 cutoutProcessing = false
@@ -195,8 +199,8 @@ fun WardrobeScreen(
             val allGarments = garmentsState.data
             val restingCount = allGarments.count { !it.archived && AtelierCareEngine.isResting(it) }
 
-            val filteredGarments = remember(allGarments, selectedFilter) {
-                when (selectedFilter) {
+            val filteredGarments = remember(allGarments, selectedFilter, selectedStyleTag) {
+                val byPrimary = when (selectedFilter) {
                     WardrobeFilter.ALL -> allGarments.filter { !it.archived }
                     WardrobeFilter.ARCHIVE -> allGarments.filter { it.archived }
                     WardrobeFilter.RESTING -> allGarments.filter {
@@ -207,6 +211,14 @@ fun WardrobeScreen(
                     WardrobeFilter.OUTERWEAR -> allGarments.filter { !it.archived && it.category == GarmentCategory.OUTERWEAR.name }
                     WardrobeFilter.SHOES -> allGarments.filter { !it.archived && it.category == GarmentCategory.SHOES.name }
                     WardrobeFilter.ACCESSORIES -> allGarments.filter { !it.archived && it.category == GarmentCategory.ACCESSORIES.name }
+                }
+                val activeTag = selectedStyleTag
+                if (activeTag == null) {
+                    byPrimary
+                } else {
+                    byPrimary.filter { g ->
+                        g.styleTags.any { GarmentStyleTag.fromRaw(it) == activeTag }
+                    }
                 }
             }
 
@@ -272,6 +284,45 @@ fun WardrobeScreen(
                     }
                 }
 
+                // ML Style & Season Tag Filter Ribbon (Formal, Casual, Winter, Summer, etc.)
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GarmentStyleTag.entries.forEach { tag ->
+                            val selected = selectedStyleTag == tag
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    selectedStyleTag = if (selected) null else tag
+                                },
+                                label = {
+                                    Text(
+                                        text = tag.labelIt.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = TuscanBronze,
+                                    selectedLabelColor = OpticalWhite,
+                                    containerColor = OpticalWhite,
+                                    labelColor = TuscanBronze
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = PaleGoldHairline,
+                                    selectedBorderColor = TuscanBronze
+                                ),
+                                modifier = Modifier.testTag("tag_filter_${tag.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+
                 if (allGarments.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         EmptyWardrobeCard(
@@ -325,28 +376,40 @@ fun WardrobeScreen(
             sheetState = sheetState,
             containerColor = OpticalWhite
         ) {
+            val liveGarment = ((garmentsState as? UiState.Success)?.data
+                ?.firstOrNull { it.id == currentInspected.id }) ?: currentInspected
             GarmentDetailSheetContent(
-                garment = currentInspected,
+                garment = liveGarment,
                 isCuttingOutPhoto = cutoutProcessing,
                 onAttachCutoutPhoto = {
                     cutoutPhotoPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 },
+                onToggleTag = { tagName ->
+                    val currentTags = liveGarment.styleTags
+                    val updated = if (currentTags.contains(tagName)) {
+                        currentTags - tagName
+                    } else {
+                        (currentTags + tagName).distinct().take(8)
+                    }
+                    onUpdateGarmentTags(liveGarment.id, updated)
+                    inspectedGarment = liveGarment.copy(styleTags = updated)
+                },
                 onWearToday = {
-                    onWearGarment(currentInspected)
+                    onWearGarment(liveGarment)
                     inspectedGarment = null
                 },
                 onAddToFitting = {
-                    onAddGarmentToFitting(currentInspected)
+                    onAddGarmentToFitting(liveGarment)
                     inspectedGarment = null
                 },
                 onToggleArchive = {
-                    onToggleArchive(currentInspected)
+                    onToggleArchive(liveGarment)
                     inspectedGarment = null
                 },
                 onDelete = {
-                    onDeleteGarment(currentInspected)
+                    onDeleteGarment(liveGarment)
                     inspectedGarment = null
                 }
             )
@@ -652,6 +715,17 @@ private fun GarmentAtelierCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (garment.styleTags.isNotEmpty()) {
+                    Text(
+                        text = garment.styleTags.take(3).joinToString(" · ") {
+                            GarmentStyleTag.displayLabel(it).uppercase()
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TuscanBronze,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -744,6 +818,7 @@ private fun GarmentDetailSheetContent(
     garment: Garment,
     isCuttingOutPhoto: Boolean,
     onAttachCutoutPhoto: () -> Unit,
+    onToggleTag: (String) -> Unit,
     onWearToday: () -> Unit,
     onAddToFitting: () -> Unit,
     onToggleArchive: () -> Unit,
@@ -829,6 +904,35 @@ private fun GarmentDetailSheetContent(
             DetailMetric("STAGIONE", GarmentSeason.fromRaw(garment.season).labelIt)
             DetailMetric("PESO TERMICO", "${garment.thermalWeight} / 5")
             DetailMetric("UTILIZZI", "${garment.wearCount}")
+        }
+
+        // ML Style & Season Tags (interactive chips)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "TAG STILE E STAGIONE (ML)",
+                style = MaterialTheme.typography.labelSmall,
+                color = TuscanBronze
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GarmentStyleTag.entries.forEach { tag ->
+                    val selected = garment.styleTags.contains(tag.name)
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onToggleTag(tag.name) },
+                        label = { Text(tag.labelIt, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = TuscanBronze,
+                            selectedLabelColor = OpticalWhite,
+                            containerColor = WarmAlabaster
+                        )
+                    )
+                }
+            }
         }
 
         if (requiredRest > 0) {

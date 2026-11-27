@@ -66,6 +66,7 @@ service cloud.firestore {
              data.careGuide is string && data.careGuide.size() <= 300 &&
              data.editorialNotes is string && data.editorialNotes.size() <= 400 &&
              (!('photoUri' in data) || data.photoUri == null || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+             (!('styleTags' in data) || (data.styleTags is list && data.styleTags.size() <= 8 && (data.styleTags.size() == 0 || data.styleTags[0] is string))) &&
              data.archived is bool &&
              data.wearCount is int && data.wearCount >= 0 && data.wearCount <= 10000 &&
              (!('lastWornAt' in data) || data.lastWornAt == null || isValidTimestamp(data.lastWornAt)) &&
@@ -151,7 +152,8 @@ service cloud.firestore {
                            'userId', 'name', 'category', 'subcategory', 'fabric',
                            'brand', 'colorHex', 'colorName', 'season', 'formality',
                            'thermalWeight', 'careGuide', 'editorialNotes', 'photoUri',
-                           'archived', 'wearCount', 'lastWornAt', 'createdAt', 'updatedAt'
+                           'styleTags', 'archived', 'wearCount', 'lastWornAt',
+                           'createdAt', 'updatedAt'
                          ]) &&
                          isValidGarment(incoming(), userId);
 
@@ -165,12 +167,12 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly(['wearCount', 'lastWornAt', 'updatedAt']) ||
                            // Action: Archive or unarchive
                            incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt']) ||
-                           // Action: Edit garment details
+                           // Action: Edit garment details, photo cutout, or ML style tags
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'name', 'category', 'subcategory', 'fabric', 'brand',
                              'colorHex', 'colorName', 'season', 'formality',
                              'thermalWeight', 'careGuide', 'editorialNotes',
-                             'photoUri', 'archived', 'updatedAt'
+                             'photoUri', 'styleTags', 'archived', 'updatedAt'
                            ])
                          );
 

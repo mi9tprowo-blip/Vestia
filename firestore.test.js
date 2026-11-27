@@ -49,6 +49,7 @@ function validGarment(uid, ts) {
     thermalWeight: 5,
     careGuide: "Arieggiare 48 ore su gruccia sagomata in cedro.",
     editorialNotes: "Spalla morbida e revers a lancia.",
+    styleTags: ["FORMAL", "WINTER", "BUSINESS"],
     archived: false,
     wearCount: 0,
     createdAt: ts,
@@ -244,6 +245,33 @@ test("Garments: owner create, list, wear-count update, archive, and delete succe
       .collection("garments")
       .doc("g_bad_id")
       .set({ ...validGarment(ALICE_UID, ts), id: "g_bad_id" })
+  );
+
+  // Photo + ML auto-tag update action
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("garments")
+      .doc("g_cashmere_1")
+      .update({
+        photoUri: "file:///data/user/0/com.aistudio.vestia.qrxmzk/files/cutouts/g1.png",
+        styleTags: ["FORMAL", "WINTER", "EVENING"],
+        updatedAt: new Date(Date.now() - 400),
+      })
+  );
+
+  // Reject oversized styleTags (> 8 entries)
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("garments")
+      .doc("g_too_many_tags")
+      .set({
+        ...validGarment(ALICE_UID, ts),
+        styleTags: ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"],
+      })
   );
 
   // Reject invalid colorHex

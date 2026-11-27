@@ -10,6 +10,7 @@ import com.example.model.BodySilhouette
 import com.example.model.Garment
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
+import com.example.model.GarmentStyleTag
 import com.example.model.MannequinModel
 import com.example.model.NotificationKind
 import com.example.model.SavedOutfit
@@ -223,7 +224,8 @@ class VestiaRepository(
         thermalWeight: Int,
         careGuide: String,
         editorialNotes: String,
-        photoUri: String?
+        photoUri: String?,
+        styleTags: List<String>
     ): Result<String> {
         var path = "users/unauthenticated/garments"
         return try {
@@ -233,6 +235,7 @@ class VestiaRepository(
             val cleanFabric = fabric.trim().ifBlank { "Cotone Egiziano" }.take(60)
             val cleanColorName = colorName.trim().ifBlank { "Nero Inchiostro" }.take(40)
             val normalizedHex = normalizeHex(colorHex)
+            val normalizedTags = GarmentStyleTag.normalize(styleTags)
 
             val docRef = userDoc(uid).collection("garments").document()
             path = docRef.path
@@ -253,6 +256,7 @@ class VestiaRepository(
                 put("editorialNotes", editorialNotes.trim().take(400))
                 val safePhoto = photoUri?.trim()?.take(500)?.takeIf { it.isNotBlank() }
                 if (safePhoto != null) put("photoUri", safePhoto)
+                if (normalizedTags.isNotEmpty()) put("styleTags", normalizedTags)
                 put("archived", false)
                 put("wearCount", 0)
                 put("createdAt", FieldValue.serverTimestamp())
@@ -330,7 +334,11 @@ class VestiaRepository(
         }
     }
 
-    override suspend fun updateGarmentPhoto(garmentId: String, photoUri: String): Result<Unit> {
+    override suspend fun updateGarmentPhoto(
+        garmentId: String,
+        photoUri: String,
+        styleTags: List<String>?
+    ): Result<Unit> {
         var path = "users/unauthenticated/garments/$garmentId"
         return try {
             val uid = requireUserId()
@@ -339,9 +347,36 @@ class VestiaRepository(
             require(safePhoto.isNotBlank()) { "URI foto non valido." }
             val ref = userDoc(uid).collection("garments").document(garmentId)
             path = ref.path
+            val updates = buildMap<String, Any> {
+                put("photoUri", safePhoto)
+                if (styleTags != null) {
+                    put("styleTags", GarmentStyleTag.normalize(styleTags))
+                }
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            ref.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateGarmentStyleTags(
+        garmentId: String,
+        styleTags: List<String>
+    ): Result<Unit> {
+        var path = "users/unauthenticated/garments/$garmentId"
+        return try {
+            val uid = requireUserId()
+            require(garmentId.isNotBlank())
+            val ref = userDoc(uid).collection("garments").document(garmentId)
+            path = ref.path
             ref.update(
                 mapOf(
-                    "photoUri" to safePhoto,
+                    "styleTags" to GarmentStyleTag.normalize(styleTags),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

@@ -63,6 +63,7 @@ import com.example.domain.GarmentCutoutEngine
 import com.example.domain.GarmentCutoutResult
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
+import com.example.model.GarmentStyleTag
 import com.example.model.GarmentVisionDraft
 import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.AtelierSage
@@ -116,7 +117,8 @@ fun AddGarmentSheetContent(
         thermalWeight: Int,
         careGuide: String,
         editorialNotes: String,
-        photoUri: String?
+        photoUri: String?,
+        styleTags: List<String>
     ) -> Unit
 ) {
     val context = LocalContext.current
@@ -134,6 +136,8 @@ fun AddGarmentSheetContent(
     var thermalWeight by remember { mutableFloatStateOf(3f) }
     var careGuide by remember { mutableStateOf("") }
     var editorialNotes by remember { mutableStateOf("") }
+    var selectedTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var tagsAutoAssigned by remember { mutableStateOf(false) }
 
     var cutoutResult by remember { mutableStateOf<GarmentCutoutResult?>(null) }
     var useCutoutVersion by remember { mutableStateOf(true) }
@@ -159,6 +163,8 @@ fun AddGarmentSheetContent(
             thermalWeight = visionDraft.thermalWeight.toFloat()
             careGuide = visionDraft.careGuide
             editorialNotes = visionDraft.editorialNotes
+            selectedTags = visionDraft.styleTags
+            tagsAutoAssigned = visionDraft.styleTags.isNotEmpty()
         }
     }
 
@@ -507,6 +513,53 @@ fun AddGarmentSheetContent(
             }
         }
 
+        // ML Auto-Assigned Style & Season Tags (Formal, Casual, Winter, Summer, etc.)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "TAG CATEGORIA & STAGIONE (ML)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TuscanBronze
+                )
+                if (tagsAutoAssigned) {
+                    Text(
+                        text = "AUTO-TAGGATI AI",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AtelierSage
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GarmentStyleTag.entries.forEach { tag ->
+                    val isSelected = selectedTags.contains(tag.name)
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedTags = if (isSelected) {
+                                selectedTags - tag.name
+                            } else {
+                                (selectedTags + tag.name).distinct().take(8)
+                            }
+                        },
+                        label = { Text(tag.labelIt, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = TuscanBronze,
+                            selectedLabelColor = OpticalWhite,
+                            containerColor = WarmAlabaster
+                        ),
+                        modifier = Modifier.testTag("add_tag_${tag.name.lowercase()}")
+                    )
+                }
+            }
+        }
+
         OutlinedTextField(
             value = careGuide,
             onValueChange = { careGuide = it.take(300) },
@@ -536,7 +589,8 @@ fun AddGarmentSheetContent(
                     thermalWeight.roundToInt(),
                     careGuide,
                     editorialNotes,
-                    selectedPhotoUri?.toString()
+                    selectedPhotoUri?.toString(),
+                    selectedTags
                 )
             },
             enabled = name.isNotBlank() && !visionLoading && !cutoutLoading,

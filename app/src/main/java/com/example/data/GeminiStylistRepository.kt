@@ -8,6 +8,7 @@ import com.example.model.BodySilhouette
 import com.example.model.Garment
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
+import com.example.model.GarmentStyleTag
 import com.example.model.GarmentVisionDraft
 import com.example.model.ShoppingVerdict
 import com.example.model.ShoppingVerdictLevel
@@ -67,7 +68,14 @@ class GeminiStylistRepository {
             "formality" to Schema.integer(description = "Indice di formalita da 1 a 10"),
             "thermalWeight" to Schema.integer(description = "Peso termico da 1 (leggero) a 5 (molto caldo)"),
             "careGuide" to Schema.string(description = "Consiglio breve di cura sartoriale senza asterischi"),
-            "editorialNotes" to Schema.string(description = "Nota editoriale su taglio e abbinamenti senza prezzi ne emoji")
+            "editorialNotes" to Schema.string(description = "Nota editoriale su taglio e abbinamenti senza prezzi ne emoji"),
+            "styleTags" to Schema.array(
+                items = Schema.enumeration(
+                    values = GarmentStyleTag.entries.map { it.name },
+                    description = "Tag di categoria stile/stagione (FORMAL, CASUAL, BUSINESS, EVENING, SMART_CASUAL, WINTER, SUMMER, SPRING_AUTUMN, OUTDOOR, MINIMAL)"
+                ),
+                description = "Da 2 a 5 tag automatici di stile e stagione per il capo fotografato"
+            )
         )
     )
 
@@ -77,6 +85,28 @@ class GeminiStylistRepository {
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = garmentCatalogSchema
+            }
+        )
+    }
+
+    private val garmentTagsOnlySchema = Schema.obj(
+        properties = mapOf(
+            "styleTags" to Schema.array(
+                items = Schema.enumeration(
+                    values = GarmentStyleTag.entries.map { it.name },
+                    description = "Tag di categoria stile/stagione"
+                ),
+                description = "Da 2 a 5 tag automatici di stile, occasione e stagione (es. FORMAL, CASUAL, WINTER, SUMMER)"
+            )
+        )
+    )
+
+    private val garmentTaggingModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = garmentTagsOnlySchema
             }
         )
     }
@@ -123,7 +153,10 @@ class GeminiStylistRepository {
             "Guardaroba ancora vuoto."
         } else {
             availableGarments.joinToString("\n") { g ->
-                "- ${g.name} [${GarmentCategory.fromRaw(g.category).labelIt}, ${g.fabric}, ${g.colorName} (${g.colorHex}), formalita ${g.formality}/10, peso termico ${g.thermalWeight}/5]"
+                val tagsPart = if (g.styleTags.isNotEmpty()) {
+                    ", tag: ${g.styleTags.joinToString("/") { GarmentStyleTag.displayLabel(it) }}"
+                } else ""
+                "- ${g.name} [${GarmentCategory.fromRaw(g.category).labelIt}, ${g.fabric}, ${g.colorName} (${g.colorHex}), formalita ${g.formality}/10, peso termico ${g.thermalWeight}/5$tagsPart]"
             }
         }
 
@@ -189,7 +222,8 @@ class GeminiStylistRepository {
                     text(
                         "Analizza questo capo d'abbigliamento per l'atelier Quiet Luxury VESTIA. " +
                             "Restituisci il JSON richiesto con categoria, tessuto probabile, codice colore #RRGGBB compensando luci calde, " +
-                            "formalita 1-10, peso termico 1-5, guida cura e nota editoriale senza prezzi ne emoji."
+                            "formalita 1-10, peso termico 1-5, guida cura, nota editoriale senza prezzi ne emoji, " +
+                            "e styleTags (da 2 a 5 etichette di stile e stagione scegliendo tra FORMAL, CASUAL, BUSINESS, EVENING, SMART_CASUAL, WINTER, SUMMER, SPRING_AUTUMN, OUTDOOR, MINIMAL)."
                     )
                 }
             )
@@ -200,6 +234,21 @@ class GeminiStylistRepository {
         val json = JSONObject(jsonText)
         val rawHex = json.optString("colorHex", "#111111").trim()
         val validHex = if (rawHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) rawHex.uppercase() else "#111111"
+        val parsedSeason = GarmentSeason.fromRaw(json.optString("season", "ALL_SEASON"))
+        val parsedFormality = json.optInt("formality", 6).coerceIn(1, 10)
+        val parsedThermal = json.optInt("thermalWeight", 3).coerceIn(1, 5)
+        val rawTagsJson = json.optJSONArray("styleTags")
+        val parsedTags = buildList {
+            if (rawTagsJson != null) {
+                for (i in 0 until rawTagsJson.length()) {
+                    val value = rawTagsJson.optString(i, "")
+                    if (value.isNotBlank()) add(value)
+                }
+            }
+        }
+        val normalizedTags = GarmentStyleTag.normalize(parsedTags).ifEmpty {
+            GarmentStyleTag.deriveBaselineTags(parsedFormality, parsedSeason, parsedThermal)
+        }
 
         return GarmentVisionDraft(
             name = sanitizeStylistText(json.optString("name", "Capo Sartoriale")).take(100),
@@ -208,12 +257,45 @@ class GeminiStylistRepository {
             fabric = sanitizeStylistText(json.optString("fabric", "Cotone Egiziano")).take(60),
             colorHex = validHex,
             colorName = sanitizeStylistText(json.optString("colorName", "Neutro")).take(40),
-            season = GarmentSeason.fromRaw(json.optString("season", "ALL_SEASON")),
-            formality = json.optInt("formality", 6).coerceIn(1, 10),
-            thermalWeight = json.optInt("thermalWeight", 3).coerceIn(1, 5),
+            season = parsedSeason,
+            formality = parsedFormality,
+            thermalWeight = parsedThermal,
             careGuide = sanitizeStylistText(json.optString("careGuide", "")).take(300),
-            editorialNotes = sanitizeStylistText(json.optString("editorialNotes", "")).take(400)
+            editorialNotes = sanitizeStylistText(json.optString("editorialNotes", "")).take(400),
+            styleTags = normalizedTags
         )
+    }
+
+    /**
+     * Automatically classifies a garment image into style/occasion/season tags
+     * (e.g., FORMAL, CASUAL, WINTER, SUMMER) upon image upload.
+     */
+    suspend fun autoTagGarmentPhoto(bitmap: Bitmap): List<String> {
+        val scaled = scaleBitmapForVision(bitmap, maxSide = 768)
+        val response = withTimeout(45_000L) {
+            garmentTaggingModel.generateContent(
+                content {
+                    image(scaled)
+                    text(
+                        "Classifica questo capo d'abbigliamento restituendo da 2 a 5 styleTags appropriati " +
+                            "(es. FORMAL o CASUAL o SMART_CASUAL o BUSINESS o EVENING, piu la stagione WINTER, SUMMER o SPRING_AUTUMN)."
+                    )
+                }
+            )
+        }
+        val jsonText = response.text
+            ?: throw IllegalStateException("Nessun tag ricevuto dal modello ML.")
+        val json = JSONObject(jsonText)
+        val arr = json.optJSONArray("styleTags")
+        val raw = buildList {
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val value = arr.optString(i, "")
+                    if (value.isNotBlank()) add(value)
+                }
+            }
+        }
+        return GarmentStyleTag.normalize(raw)
     }
 
     suspend fun evaluateInStorePhoto(
