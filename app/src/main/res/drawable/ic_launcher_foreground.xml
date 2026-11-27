@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle couture diamond frame in champagne gold inside the 66dp safe zone -->
+    <path
+        android:pathData="M54,24 L84,54 L54,84 L24,54 Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#8A6B3D"
+        android:fillColor="#00000000" />
+    <!-- Didone-inspired sculpted V monogram in antique gold -->
+    <path
+        android:fillColor="#C6A678"
+        android:pathData="M36,36 L44.5,36 L54.6,64.5 L64.2,36 L71.5,36 L56.8,74 L51.4,74 Z" />
+    <!-- Refined Didone top serifs -->
+    <path
+        android:fillColor="#E2C79B"
+        android:pathData="M33.5,36 L46.5,36 L46.5,37.8 L33.5,37.8 Z M61.5,36 L74.5,36 L74.5,37.8 L61.5,37.8 Z" />
+</vector>

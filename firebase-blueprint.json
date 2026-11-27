@@ -1,0 +1,320 @@
+{
+  "entities": {
+    "UserStyleProfile": {
+      "title": "UserStyleProfile",
+      "description": "Authenticated user's private atelier style profile, Armocromia season, weather city, and notification preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In or atelier preference."
+        },
+        "email": {
+          "type": "string",
+          "description": "Owner email address (PII, strictly owner-only)."
+        },
+        "season": {
+          "type": "string",
+          "enum": ["WINTER", "AUTUMN", "SPRING", "SUMMER", "UNIVERSAL"],
+          "description": "Armocromia palette season."
+        },
+        "silhouette": {
+          "type": "string",
+          "enum": ["TAILORED", "RELAXED", "ARCHITECTURAL"],
+          "description": "Preferred sartorial silhouette."
+        },
+        "mannequinModel": {
+          "type": "string",
+          "enum": ["FEMME", "HOMME"],
+          "description": "Atelier mannequin proportion style."
+        },
+        "city": {
+          "type": "string",
+          "description": "City for live Open-Meteo weather recommendations."
+        },
+        "dailyReminderEnabled": {
+          "type": "boolean",
+          "description": "Whether daily Look del Giorno notifications are active."
+        },
+        "dailyReminderHour": {
+          "type": "integer",
+          "description": "Hour of day (0-23) for daily reminder."
+        },
+        "dailyReminderMinute": {
+          "type": "integer",
+          "description": "Minute of hour (0-59) for daily reminder."
+        },
+        "fiberRestAlertsEnabled": {
+          "type": "boolean",
+          "description": "Whether Atelier Care 24h/48h fiber rest notifications are active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "season",
+        "silhouette",
+        "mannequinModel",
+        "city",
+        "dailyReminderEnabled",
+        "dailyReminderHour",
+        "dailyReminderMinute",
+        "fiberRestAlertsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Garment": {
+      "title": "Garment",
+      "description": "A cataloged garment in the user's cloud wardrobe with noble fiber care metadata and CIELAB hex color.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Editorial title of the garment."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["TOP", "BOTTOM", "OUTERWEAR", "SHOES", "ACCESSORIES"],
+          "description": "Primary layering category."
+        },
+        "subcategory": {
+          "type": "string",
+          "description": "Specific garment cut or type (e.g., Blazer, Maglia Girocollo)."
+        },
+        "fabric": {
+          "type": "string",
+          "description": "Primary fabric fiber used for Atelier Care rest cycles."
+        },
+        "brand": {
+          "type": "string",
+          "description": "Maison or atelier label."
+        },
+        "colorHex": {
+          "type": "string",
+          "description": "Hex color code (#RRGGBB) for CIELAB D65 / CIEDE2000 harmony."
+        },
+        "colorName": {
+          "type": "string",
+          "description": "Editorial color name."
+        },
+        "season": {
+          "type": "string",
+          "enum": ["ALL_SEASON", "SPRING_SUMMER", "AUTUMN_WINTER"],
+          "description": "Seasonal suitability."
+        },
+        "formality": {
+          "type": "integer",
+          "description": "Dress code formality index from 1 to 10."
+        },
+        "thermalWeight": {
+          "type": "integer",
+          "description": "Thermal insulation weight from 1 (lightest) to 5 (heaviest)."
+        },
+        "careGuide": {
+          "type": "string",
+          "description": "Sartorial care instructions."
+        },
+        "editorialNotes": {
+          "type": "string",
+          "description": "Styling notes without consumerist metrics."
+        },
+        "photoUri": {
+          "type": "string",
+          "description": "Optional local photo URI reference."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether garment is stored in seasonal archive."
+        },
+        "wearCount": {
+          "type": "integer",
+          "description": "Number of times worn."
+        },
+        "lastWornAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when last worn for fiber rest calculation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "category",
+        "subcategory",
+        "fabric",
+        "brand",
+        "colorHex",
+        "colorName",
+        "season",
+        "formality",
+        "thermalWeight",
+        "careGuide",
+        "editorialNotes",
+        "archived",
+        "wearCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedOutfit": {
+      "title": "SavedOutfit",
+      "description": "Curated multi-layer outfit composition saved from the Virtual Fitting Room or Daily Look.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Editorial look title."
+        },
+        "occasion": {
+          "type": "string",
+          "description": "Target occasion or dress code."
+        },
+        "garmentIds": {
+          "type": "array",
+          "description": "Bounded list (1-10) of garment document IDs."
+        },
+        "harmonyScore": {
+          "type": "integer",
+          "description": "CIEDE2000 color harmony score (0-100)."
+        },
+        "harmonyType": {
+          "type": "string",
+          "description": "Classification of color harmony."
+        },
+        "weatherSummary": {
+          "type": "string",
+          "description": "Weather context when curated."
+        },
+        "stylistNote": {
+          "type": "string",
+          "description": "Editorial curation note."
+        },
+        "wornCount": {
+          "type": "integer",
+          "description": "Times this look was worn."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "occasion",
+        "garmentIds",
+        "harmonyScore",
+        "harmonyType",
+        "weatherSummary",
+        "stylistNote",
+        "wornCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AtelierNotification": {
+      "title": "AtelierNotification",
+      "description": "Cloud-synced history entry for Atelier Daily Look and Fiber Rest notifications.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Notification headline."
+        },
+        "body": {
+          "type": "string",
+          "description": "Notification body text."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["DAILY_LOOK", "FIBER_REST", "ATELIER_NOTE"],
+          "description": "Notification category."
+        },
+        "read": {
+          "type": "boolean",
+          "description": "Read status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "body",
+        "kind",
+        "read",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserStyleProfile" },
+      "description": "Private owner-only style profile, Armocromia settings, and notification schedule."
+    },
+    "/users/{userId}/garments/{garmentId}": {
+      "schema": { "$ref": "#/entities/Garment" },
+      "description": "User's private cloud-synced wardrobe garments."
+    },
+    "/users/{userId}/outfits/{outfitId}": {
+      "schema": { "$ref": "#/entities/SavedOutfit" },
+      "description": "User's saved outfits from the Virtual Fitting Room and Daily Look."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AtelierNotification" },
+      "description": "User's synced Atelier notification history."
+    }
+  }
+}

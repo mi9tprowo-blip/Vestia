@@ -1,0 +1,587 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.data.SupportedAtelierCities
+import com.example.domain.ColorHarmonyEngine
+import com.example.model.ArmocromiaSeason
+import com.example.model.AtelierNotification
+import com.example.model.BodySilhouette
+import com.example.model.MannequinModel
+import com.example.model.NotificationKind
+import com.example.model.UiState
+import com.example.model.UserStyleProfile
+import com.example.notifications.VestiaNotificationManager
+import com.example.ui.theme.ArchitecturalInk
+import com.example.ui.theme.AtelierSage
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.ChampagneMist
+import com.example.ui.theme.OpticalWhite
+import com.example.ui.theme.PaleGoldHairline
+import com.example.ui.theme.TuscanBronze
+import com.example.ui.theme.WarmAlabaster
+
+private val ReminderHours = listOf(7, 8, 9, 10, 20)
+
+@Composable
+fun AtelierSettingsScreen(
+    userEmail: String?,
+    userDisplayName: String,
+    isPreviewMode: Boolean,
+    profileState: UiState<UserStyleProfile?>,
+    notificationsState: UiState<List<AtelierNotification>>,
+    onUpdateSeason: (ArmocromiaSeason) -> Unit,
+    onUpdateSilhouette: (BodySilhouette) -> Unit,
+    onUpdateMannequin: (MannequinModel) -> Unit,
+    onUpdateCity: (String) -> Unit,
+    onUpdateDailyReminder: (enabled: Boolean, hour: Int, minute: Int, city: String) -> Unit,
+    onUpdateFiberRestAlerts: (enabled: Boolean) -> Unit,
+    onSendTestNotification: (title: String, body: String) -> Unit,
+    onMarkNotificationRead: (String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val profile = (profileState as? UiState.Success)?.data
+    val notifications = (notificationsState as? UiState.Success)?.data ?: emptyList()
+
+    var hasNotifPermission by remember {
+        mutableStateOf(VestiaNotificationManager.hasNotificationPermission(context))
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+    }
+
+    val currentSeason = ArmocromiaSeason.fromRaw(profile?.season)
+    val currentSilhouette = BodySilhouette.fromRaw(profile?.silhouette)
+    val currentMannequin = MannequinModel.fromRaw(profile?.mannequinModel)
+    val currentCity = profile?.city ?: "Milano"
+    val dailyEnabled = profile?.dailyReminderEnabled ?: true
+    val dailyHour = profile?.dailyReminderHour ?: 8
+    val fiberRestEnabled = profile?.fiberRestAlertsEnabled ?: true
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Account & Cloud Sync Card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = OpticalWhite,
+                border = BorderStroke(1.dp, PaleGoldHairline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ArchitecturalInk),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = userDisplayName.firstOrNull()?.uppercase() ?: "V",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = ChampagneGold
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = userDisplayName,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = ArchitecturalInk
+                            )
+                            if (!userEmail.isNullOrBlank()) {
+                                Text(
+                                    text = userEmail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isPreviewMode) ChampagneMist else AtelierSage.copy(alpha = 0.08f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isPreviewMode) ChampagneGold else AtelierSage.copy(alpha = 0.3f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudDone,
+                                contentDescription = if (isPreviewMode) "Modalita Provvisoria" else "Cloud sincronizzato",
+                                tint = if (isPreviewMode) TuscanBronze else AtelierSage,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isPreviewMode) {
+                                    "Modalita Provvisoria locale attiva (codice 0000). Esca e acceda con Google per sincronizzare i capi su Cloud Firestore."
+                                } else {
+                                    "Sincronizzazione Cloud Firestore attiva in tempo reale sul suo account Google."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ArchitecturalInk
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, PaleGoldHairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("sign_out_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Logout,
+                            contentDescription = null,
+                            tint = ArchitecturalInk,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isPreviewMode) "ESCI DA MODALITA PROVVISORIA" else "DISCONNETTI ACCOUNT GOOGLE",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ArchitecturalInk
+                        )
+                    }
+                }
+            }
+        }
+
+        // Notifications & Reminders Control Center
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = ChampagneMist,
+                border = BorderStroke(1.dp, PaleGoldHairline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "NOTIFICHE ANDROID & ATELIER CARE",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TuscanBronze
+                    )
+
+                    // Android 13+ Runtime Permission Banner
+                    if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(6.dp),
+                            color = OpticalWhite,
+                            border = BorderStroke(1.dp, ChampagneGold)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NotificationsOff,
+                                        contentDescription = null,
+                                        tint = TuscanBronze,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Autorizzi le notifiche di sistema per ricevere il Look del Giorno e gli avvisi di riposo fibre.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    },
+                                    shape = RoundedCornerShape(4.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ArchitecturalInk),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("request_notifications_button")
+                                ) {
+                                    Text("ABILITA NOTIFICHE ANDROID", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+
+                    // Daily Look Toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Promemoria Look del Giorno", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Notifica giornaliera alle %02d:00 per $currentCity".format(dailyHour),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = dailyEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdateDailyReminder(checked, dailyHour, 0, currentCity)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = OpticalWhite,
+                                checkedTrackColor = ArchitecturalInk
+                            ),
+                            modifier = Modifier.testTag("daily_reminder_switch")
+                        )
+                    }
+
+                    if (dailyEnabled) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ReminderHours.forEach { hour ->
+                                FilterChip(
+                                    selected = dailyHour == hour,
+                                    onClick = { onUpdateDailyReminder(true, hour, 0, currentCity) },
+                                    label = { Text("%02d:00".format(hour), style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ArchitecturalInk,
+                                        selectedLabelColor = OpticalWhite,
+                                        containerColor = OpticalWhite
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = PaleGoldHairline)
+
+                    // Fiber Rest Alerts Toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Avvisi Riposo Fibre Nobili", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Notifica automatica al termine del ciclo 48h (Cashmere/Lana) o 24h (Seta/Lino).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = fiberRestEnabled,
+                            onCheckedChange = onUpdateFiberRestAlerts,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = OpticalWhite,
+                                checkedTrackColor = ArchitecturalInk
+                            ),
+                            modifier = Modifier.testTag("fiber_rest_switch")
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                onSendTestNotification(
+                                    "Vestia — Look del Giorno ($currentCity)",
+                                    "Il suo abbinamento sartoriale e pronto nell'atelier digitale."
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ArchitecturalInk,
+                            contentColor = OpticalWhite
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("send_test_notification_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.NotificationsActive,
+                            contentDescription = null,
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("INVIA NOTIFICA DI PROVA", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    Text(
+                        text = "Nota Push Cloud: le notifiche schedulate locali e il registro cloud Firestore sono attivi subito; per campagne push remote server-side e possibile aggiungere Firebase Cloud Messaging dalla Firebase Console.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Style Profile & Armocromia Card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = OpticalWhite,
+                border = BorderStroke(1.dp, PaleGoldHairline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "PROFILO STILE & ARMOCROMIA",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TuscanBronze
+                    )
+
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ArmocromiaSeason.entries.forEach { season ->
+                            FilterChip(
+                                selected = currentSeason == season,
+                                onClick = { onUpdateSeason(season) },
+                                label = { Text(season.labelIt, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ArchitecturalInk,
+                                    selectedLabelColor = OpticalWhite,
+                                    containerColor = WarmAlabaster
+                                )
+                            )
+                        }
+                    }
+
+                    // Armocromia Palette Preview Strip
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        currentSeason.paletteHexes.forEach { hex ->
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(ColorHarmonyEngine.parseHexColor(hex))
+                                    .border(1.dp, PaleGoldHairline, CircleShape)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = currentSeason.subtitleIt,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    HorizontalDivider(color = PaleGoldHairline)
+
+                    Text("SILHOUETTE & MANICHINO", style = MaterialTheme.typography.labelSmall, color = TuscanBronze)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BodySilhouette.entries.forEach { sil ->
+                            FilterChip(
+                                selected = currentSilhouette == sil,
+                                onClick = { onUpdateSilhouette(sil) },
+                                label = { Text(sil.labelIt, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = TuscanBronze,
+                                    selectedLabelColor = OpticalWhite,
+                                    containerColor = WarmAlabaster
+                                )
+                            )
+                        }
+                        MannequinModel.entries.forEach { model ->
+                            FilterChip(
+                                selected = currentMannequin == model,
+                                onClick = { onUpdateMannequin(model) },
+                                label = { Text(model.labelIt, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ArchitecturalInk,
+                                    selectedLabelColor = OpticalWhite,
+                                    containerColor = WarmAlabaster
+                                )
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = PaleGoldHairline)
+
+                    Text("CITTA METEO (OPEN-METEO LIVE)", style = MaterialTheme.typography.labelSmall, color = TuscanBronze)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SupportedAtelierCities.forEach { city ->
+                            FilterChip(
+                                selected = currentCity.equals(city.name, ignoreCase = true),
+                                onClick = { onUpdateCity(city.name) },
+                                label = { Text(city.name, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ArchitecturalInk,
+                                    selectedLabelColor = OpticalWhite,
+                                    containerColor = WarmAlabaster
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cloud Notification History
+        item {
+            Text(
+                text = "REGISTRO NOTIFICHE CLOUD (${notifications.size})",
+                style = MaterialTheme.typography.labelMedium,
+                color = TuscanBronze
+            )
+        }
+
+        if (notifications.isEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(6.dp),
+                    color = OpticalWhite,
+                    border = BorderStroke(1.dp, PaleGoldHairline)
+                ) {
+                    Text(
+                        text = "Nessuna notifica registrata. Invii una notifica di prova o registri un capo indossato.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        } else {
+            items(notifications.take(12), key = { it.id }) { notif ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { if (!notif.read) onMarkNotificationRead(notif.id) },
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (notif.read) OpticalWhite else ChampagneMist,
+                    border = BorderStroke(1.dp, if (notif.read) PaleGoldHairline else ChampagneGold)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = NotificationKind.fromRaw(notif.kind).labelIt.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TuscanBronze
+                            )
+                            if (!notif.read) {
+                                Text(
+                                    text = "NUOVA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ArchitecturalInk
+                                )
+                            }
+                        }
+                        Text(
+                            text = notif.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ArchitecturalInk
+                        )
+                        Text(
+                            text = notif.body,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

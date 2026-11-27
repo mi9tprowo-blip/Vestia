@@ -1,0 +1,230 @@
+package com.example.domain
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Log
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+
+private const val CUTOUT_TAG = "GarmentCutoutEngine"
+private const val MAX_DIMENSION_PX = 1024
+private const val USER_BODY_FILENAME = "user_silhouette_stage.jpg"
+
+data class GarmentCutoutResult(
+    val cutoutUri: Uri,
+    val originalUri: Uri,
+    val wasCutOut: Boolean,
+    val statusNote: String
+)
+
+/**
+ * Free, 100% on-device garment background removal powered by Google ML Kit Subject Segmentation.
+ * Persists transparent PNG cutouts in app-private storage so Coil can render them reliably
+ * across restarts in the Wardrobe, Mannequin Stage, and Interactive Flat-Lay.
+ */
+object GarmentCutoutEngine {
+
+    private val segmenter by lazy {
+        val options = SubjectSegmenterOptions.Builder()
+            .enableForegroundBitmap()
+            .build()
+        SubjectSegmentation.getClient(options)
+    }
+
+    /**
+     * Decodes a gallery URI into a mutable software ARGB_8888 Bitmap safe for ML Kit and pixel trimming.
+     */
+    fun decodeSoftwareBitmap(context: Context, uri: Uri): Bitmap? {
+        return try {
+            val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = true
+                    val longest = max(info.size.width, info.size.height)
+                    if (longest > MAX_DIMENSION_PX) {
+                        val scale = MAX_DIMENSION_PX.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (info.size.width * scale).toInt().coerceAtLeast(1),
+                            (info.size.height * scale).toInt().coerceAtLeast(1)
+                        )
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+            }
+            normalizeBitmap(raw)
+        } catch (e: Exception) {
+            Log.e(CUTOUT_TAG, "Failed to decode URI into bitmap", e)
+            null
+        }
+    }
+
+    /**
+     * Runs ML Kit Subject Segmentation on-device, trims transparent borders around the garment,
+     * and persists both the transparent cutout PNG and the normalized original copy locally.
+     */
+    suspend fun extractGarmentCutout(
+        context: Context,
+        sourceBitmap: Bitmap
+    ): GarmentCutoutResult = withContext(Dispatchers.Default) {
+        val cutoutsDir = File(context.filesDir, "cutouts").apply { mkdirs() }
+        val token = UUID.randomUUID().toString().take(12)
+        val normalized = normalizeBitmap(sourceBitmap)
+
+        // Persist normalized original so user can compare/fallback cleanly
+        val origFile = File(cutoutsDir, "orig_$token.jpg")
+        withContext(Dispatchers.IO) {
+            FileOutputStream(origFile).use { out ->
+                normalized.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+        }
+        val originalUri = Uri.fromFile(origFile)
+
+        try {
+            val inputImage = InputImage.fromBitmap(normalized, 0)
+            val result = segmenter.process(inputImage).await()
+            val foreground = result.foregroundBitmap
+
+            if (foreground != null) {
+                val trimmed = trimTransparentBounds(foreground, paddingPx = 12)
+                if (trimmed != null) {
+                    val cutoutFile = File(cutoutsDir, "cutout_$token.png")
+                    withContext(Dispatchers.IO) {
+                        FileOutputStream(cutoutFile).use { out ->
+                            trimmed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        }
+                    }
+                    return@withContext GarmentCutoutResult(
+                        cutoutUri = Uri.fromFile(cutoutFile),
+                        originalUri = originalUri,
+                        wasCutOut = true,
+                        statusNote = "Sfondo rimosso automaticamente con ML Kit on-device."
+                    )
+                }
+            }
+
+            GarmentCutoutResult(
+                cutoutUri = originalUri,
+                originalUri = originalUri,
+                wasCutOut = false,
+                statusNote = "Soggetto non separabile nettamente: foto salvata intera."
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(CUTOUT_TAG, "ML Kit subject segmentation unavailable or failed; using original", e)
+            GarmentCutoutResult(
+                cutoutUri = originalUri,
+                originalUri = originalUri,
+                wasCutOut = false,
+                statusNote = "Modello ML Kit in preparazione tramite Play Services: foto salvata intera."
+            )
+        }
+    }
+
+    /**
+     * Persists an optional user full-body photo locally for real garment try-on in the Fitting Room.
+     */
+    suspend fun saveUserBodyPhoto(context: Context, sourceBitmap: Bitmap): Uri =
+        withContext(Dispatchers.IO) {
+            val atelierDir = File(context.filesDir, "atelier").apply { mkdirs() }
+            val normalized = normalizeBitmap(sourceBitmap, maxSide = 1280)
+            // Use versioned file name to bust Coil cache cleanly when replaced
+            atelierDir.listFiles { f -> f.name.startsWith("body_") }?.forEach { it.delete() }
+            val outFile = File(atelierDir, "body_${System.currentTimeMillis()}_$USER_BODY_FILENAME")
+            FileOutputStream(outFile).use { out ->
+                normalized.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            Uri.fromFile(outFile)
+        }
+
+    fun getSavedUserBodyPhotoUri(context: Context): String? {
+        val atelierDir = File(context.filesDir, "atelier")
+        if (!atelierDir.exists()) return null
+        val file = atelierDir.listFiles { f -> f.name.endsWith(USER_BODY_FILENAME) }
+            ?.maxByOrNull { it.lastModified() }
+        return file?.let { Uri.fromFile(it).toString() }
+    }
+
+    fun clearUserBodyPhoto(context: Context) {
+        val atelierDir = File(context.filesDir, "atelier")
+        atelierDir.listFiles { f -> f.name.endsWith(USER_BODY_FILENAME) }?.forEach { it.delete() }
+    }
+
+    private fun normalizeBitmap(source: Bitmap, maxSide: Int = MAX_DIMENSION_PX): Bitmap {
+        val software = if (source.config != Bitmap.Config.ARGB_8888) {
+            source.copy(Bitmap.Config.ARGB_8888, true)
+        } else {
+            source
+        }
+        val longest = max(software.width, software.height)
+        if (longest <= maxSide) return software
+        val scale = maxSide.toFloat() / longest.toFloat()
+        val targetW = (software.width * scale).toInt().coerceAtLeast(1)
+        val targetH = (software.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(software, targetW, targetH, true)
+    }
+
+    /**
+     * Crops away empty transparent margins around a segmented garment so it fills studio stages cleanly.
+     * Returns null if fewer than 1% of pixels are visible (segmentation found no foreground).
+     */
+    private fun trimTransparentBounds(bitmap: Bitmap, paddingPx: Int): Bitmap? {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return null
+
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+        var visibleCount = 0
+
+        for (y in 0 until height) {
+            val rowOffset = y * width
+            for (x in 0 until width) {
+                val alpha = (pixels[rowOffset + x] ushr 24) and 0xFF
+                if (alpha > 24) {
+                    visibleCount++
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+
+        val totalPixels = width * height
+        if (maxX < minX || maxY < minY || visibleCount < (totalPixels * 0.01f)) {
+            return null
+        }
+
+        val left = max(0, minX - paddingPx)
+        val top = max(0, minY - paddingPx)
+        val right = min(width - 1, maxX + paddingPx)
+        val bottom = min(height - 1, maxY + paddingPx)
+        val cropW = (right - left + 1).coerceAtLeast(1)
+        val cropH = (bottom - top + 1).coerceAtLeast(1)
+
+        return Bitmap.createBitmap(bitmap, left, top, cropW, cropH)
+    }
+}

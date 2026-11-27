@@ -1,0 +1,6 @@
+{
+  "name": "Vestia",
+  "description": "Atelier digitale privato e guardaroba intelligente con accesso Google, sincronizzazione cloud Firestore, Personal Stylist AI e promemoria intelligenti.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
