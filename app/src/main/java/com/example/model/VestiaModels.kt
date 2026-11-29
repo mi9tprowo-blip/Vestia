@@ -206,6 +206,7 @@ data class Garment(
     val photoUri: String? = null,
     val styleTags: List<String> = emptyList(),
     val archived: Boolean = false,
+    val inLaundry: Boolean = false,
     val wearCount: Int = 0,
     val lastWornAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -303,3 +304,52 @@ data class StylistMessage(
     val verdict: ShoppingVerdict? = null,
     val isStreaming: Boolean = false
 )
+
+data class OutfitCalendarEntry(
+    val id: String,
+    val userId: String,
+    val dateIso: String,
+    val title: String,
+    val outfitId: String? = null,
+    val garmentIds: List<String> = emptyList(),
+    val isPlanned: Boolean = false,
+    val weatherNote: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+data class BatchImportProgress(
+    val currentIndex: Int,
+    val totalCount: Int,
+    val currentLabel: String
+)
+
+data class ColorBucketStat(
+    val colorName: String,
+    val colorHex: String,
+    val count: Int,
+    val fraction: Float
+)
+
+data class WardrobeInsights(
+    val totalActive: Int,
+    val inLaundryCount: Int,
+    val restingCount: Int,
+    val photoCoveragePercent: Int,
+    val rotationPercent: Int,
+    val mostWorn: List<Garment>,
+    val forgottenGarments: List<Garment>,
+    val colorPalette: List<ColorBucketStat>,
+    val categoryCounts: Map<GarmentCategory, Int>
+)
+
+data class PackingCapsuleResult(
+    val destination: String,
+    val days: Int,
+    val weather: WeatherSnapshot,
+    val garments: List<Garment>,
+    val estimatedOutfitsCount: Int,
+    val harmonyScore: Int,
+    val harmonyType: String,
+    val advice: String
+)
+

@@ -162,20 +162,20 @@ fun LoginScreen(
                 ) {
                     AtelierFeatureRow(
                         icon = Icons.Outlined.CloudSync,
-                        title = "Sincronizzazione Cloud Privata",
-                        subtitle = "Armadio, outfit e profilo armocromatico protetti su Cloud Firestore in tempo reale."
+                        title = "Accesso Google & Armadio sul Dispositivo",
+                        subtitle = "Autenticazione rapida con Google. Tutti i capi e le foto restano salvati localmente sul telefono, anche oltre 100 capi."
                     )
                     HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
                     AtelierFeatureRow(
                         icon = Icons.Outlined.NotificationsActive,
-                        title = "Notifiche Look e Riposo Fibre",
-                        subtitle = "Promemoria giornalieri meteo-guidati e avvisi Atelier Care 24h/48h per cashmere, lana e seta."
+                        title = "Carosello Outfit & Manichino a Strati",
+                        subtitle = "Scorra i capi divisi per categoria e li indossi sul manichino con sovrapposizione realistica."
                     )
                     HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
                     AtelierFeatureRow(
                         icon = Icons.Outlined.AutoAwesome,
-                        title = "Personal Stylist & Vision AI",
-                        subtitle = "Catalogazione fotografica automatica e verdetti sartoriali in negozio con Gemini."
+                        title = "Scontorno ML Kit & Personal Stylist AI",
+                        subtitle = "Scatta o carica una foto per scontornare il capo sul dispositivo e generare abbinamenti armoniosi."
                     )
                 }
             }
@@ -356,7 +356,7 @@ fun LoginScreen(
             }
 
             Text(
-                text = "Accesso principale tramite Account Google per sincronizzazione cloud. Modalita Provvisoria disponibile per test rapido locale.",
+                text = "Acceda con il suo Account Google per personalizzare il profilo. Tutti i vestiti e le foto restano salvati in locale sul dispositivo.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

@@ -19,6 +19,7 @@ import com.example.data.GeminiStylistRepository
 import com.example.data.LocalPreviewVestiaRepository
 import com.example.data.VestiaRepository
 import com.example.data.WeatherService
+import com.example.data.local.LocalWardrobeDatabase
 import com.example.firebase.authStateFlow
 import com.example.firebase.configureAppCheck
 import com.example.notifications.VestiaNotificationManager
@@ -64,7 +65,8 @@ private fun VestiaRootApp() {
         val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Ospite Atelier"
         val email = user.email
 
-        // Authenticated Google session backed by real Cloud Firestore
+        // Authenticated Google session: garments stored 100% locally in Room SQLite;
+        // account identity, style profile & saved outfits synced via Firebase.
         key(uid) {
             val viewModel: VestiaViewModel = viewModel(
                 key = uid,
@@ -75,8 +77,9 @@ private fun VestiaRootApp() {
                         }
                         val databaseId = app.getString(R.string.firestore_database_id)
                         val db = FirebaseFirestore.getInstance(databaseId)
+                        val localDb = LocalWardrobeDatabase.getInstance(app)
                         VestiaViewModel(
-                            repository = VestiaRepository(db),
+                            repository = VestiaRepository(db, localDb.localGarmentDao(), localDb.localCalendarDao()),
                             stylistRepository = GeminiStylistRepository(),
                             weatherService = WeatherService(),
                             currentUserId = uid,
@@ -95,14 +98,18 @@ private fun VestiaRootApp() {
             )
         }
     } else if (isPreviewMode) {
-        // Local test session ("Modalita Provvisoria", PIN 0000) — never queries Firestore unauthenticated
+        // Local test session ("Modalita Provvisoria", PIN 0000) backed by persistent local Room SQLite
         key("preview_local_session") {
             val viewModel: VestiaViewModel = viewModel(
                 key = "preview_local_session",
                 factory = viewModelFactory {
                     initializer {
+                        val app = checkNotNull(this[APPLICATION_KEY]) {
+                            "APPLICATION_KEY missing from CreationExtras"
+                        }
+                        val localDb = LocalWardrobeDatabase.getInstance(app)
                         VestiaViewModel(
-                            repository = LocalPreviewVestiaRepository(),
+                            repository = LocalPreviewVestiaRepository(localDb.localGarmentDao(), localDb.localCalendarDao()),
                             stylistRepository = GeminiStylistRepository(),
                             weatherService = WeatherService(),
                             currentUserId = "preview_local_atelier",

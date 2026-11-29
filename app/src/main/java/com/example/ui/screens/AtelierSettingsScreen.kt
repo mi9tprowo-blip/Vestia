@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,10 +30,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -90,6 +94,9 @@ fun AtelierSettingsScreen(
     onUpdateFiberRestAlerts: (enabled: Boolean) -> Unit,
     onSendTestNotification: (title: String, body: String) -> Unit,
     onMarkNotificationRead: (String) -> Unit,
+    backupInProgress: Boolean,
+    onExportBackupZip: (Uri) -> Unit,
+    onImportBackupZip: (Uri) -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -104,6 +111,19 @@ fun AtelierSettingsScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotifPermission = granted
+    }
+
+    // Zero-permission Android Storage Access Framework (SAF) ZIP Backup & Restore
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) onExportBackupZip(uri)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportBackupZip(uri)
     }
 
     val currentSeason = ArmocromiaSeason.fromRaw(profile?.season)
@@ -186,9 +206,9 @@ fun AtelierSettingsScreen(
                             )
                             Text(
                                 text = if (isPreviewMode) {
-                                    "Modalita Provvisoria locale attiva (codice 0000). Esca e acceda con Google per sincronizzare i capi su Cloud Firestore."
+                                    "Modalita Provvisoria attiva (codice 0000). I capi sono salvati localmente sul dispositivo. Acceda con Google per associare il suo account."
                                 } else {
-                                    "Sincronizzazione Cloud Firestore attiva in tempo reale sul suo account Google."
+                                    "Account Google connesso. I capi e le foto sono salvati localmente sul dispositivo (Room SQLite) per gestire rapidamente oltre 100 vestiti."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ArchitecturalInk
@@ -217,6 +237,101 @@ fun AtelierSettingsScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = ArchitecturalInk
                         )
+                    }
+                }
+            }
+        }
+
+        // Local Wardrobe ZIP Backup & Restore (SAF Zero-Permission)
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("local_backup_card"),
+                shape = RoundedCornerShape(8.dp),
+                color = OpticalWhite,
+                border = BorderStroke(1.dp, PaleGoldHairline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "BACKUP & PORTABILITA ARMADIO LOCALE",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TuscanBronze
+                    )
+                    Text(
+                        text = "Esporti tutto il guardaroba locale (capi, foto scontornate e calendario) in un archivio .zip da conservare su Google Drive o trasferire su un nuovo dispositivo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (backupInProgress) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = TuscanBronze,
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "Elaborazione archivio ZIP in corso...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ArchitecturalInk
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = { exportBackupLauncher.launch("vestia_backup_armadio.zip") },
+                            enabled = !backupInProgress,
+                            shape = RoundedCornerShape(4.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ArchitecturalInk,
+                                contentColor = OpticalWhite
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("export_backup_zip_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudUpload,
+                                contentDescription = null,
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("ESPORTA ZIP", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                importBackupLauncher.launch(
+                                    arrayOf("application/zip", "application/octet-stream")
+                                )
+                            },
+                            enabled = !backupInProgress,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, TuscanBronze),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("import_backup_zip_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudDownload,
+                                contentDescription = null,
+                                tint = TuscanBronze,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("RIPRISTINA", style = MaterialTheme.typography.labelSmall, color = ArchitecturalInk)
+                        }
                     }
                 }
             }

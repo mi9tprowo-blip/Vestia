@@ -1,11 +1,16 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +32,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.RotateLeft
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -39,15 +46,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,6 +77,7 @@ import com.example.domain.ColorHarmonyEngine
 import com.example.model.Garment
 import com.example.model.GarmentCategory
 import com.example.model.MannequinModel
+import com.example.ui.mannequin3d.Mannequin3DViewport
 import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.ChampagneMist
@@ -73,13 +87,15 @@ import com.example.ui.theme.PaleGoldHairline
 import com.example.ui.theme.TuscanBronze
 import com.example.ui.theme.WarmAlabaster
 import com.example.viewmodel.LayerTransform
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
 
+/**
+ * Deterministic anatomical Z-order from base to outermost layer:
+ * Shoes -> Bottom -> Top (shirt/t-shirt) -> Outerwear (coat/blazer OVER top) -> Accessories.
+ */
 private val SartorialZOrder = listOf(
-    GarmentCategory.BOTTOM,
     GarmentCategory.SHOES,
+    GarmentCategory.BOTTOM,
     GarmentCategory.TOP,
     GarmentCategory.OUTERWEAR,
     GarmentCategory.ACCESSORIES
@@ -93,12 +109,12 @@ private data class StageSlotSpec(
     val defaultRotation: Float = 0f
 )
 
-private fun mannequinSlotFor(category: GarmentCategory): StageSlotSpec = when (category) {
-    GarmentCategory.TOP -> StageSlotSpec(0.50f, 0.36f, 0.44f, 0.34f)
-    GarmentCategory.OUTERWEAR -> StageSlotSpec(0.50f, 0.42f, 0.54f, 0.44f)
-    GarmentCategory.BOTTOM -> StageSlotSpec(0.50f, 0.67f, 0.42f, 0.36f)
-    GarmentCategory.SHOES -> StageSlotSpec(0.50f, 0.89f, 0.34f, 0.16f)
-    GarmentCategory.ACCESSORIES -> StageSlotSpec(0.79f, 0.30f, 0.25f, 0.22f)
+private fun bodyPhotoSlotFor(category: GarmentCategory): StageSlotSpec = when (category) {
+    GarmentCategory.TOP -> StageSlotSpec(0.50f, 0.365f, 0.44f, 0.30f)
+    GarmentCategory.OUTERWEAR -> StageSlotSpec(0.50f, 0.430f, 0.56f, 0.45f)
+    GarmentCategory.BOTTOM -> StageSlotSpec(0.50f, 0.680f, 0.40f, 0.38f)
+    GarmentCategory.SHOES -> StageSlotSpec(0.50f, 0.908f, 0.30f, 0.12f)
+    GarmentCategory.ACCESSORIES -> StageSlotSpec(0.80f, 0.42f, 0.22f, 0.20f)
 }
 
 private fun flatLaySlotFor(category: GarmentCategory): StageSlotSpec = when (category) {
@@ -117,16 +133,20 @@ fun InteractiveMannequinStage(
     activeCategory: GarmentCategory?,
     userBodyPhotoUri: String?,
     rotationDegrees: Float,
+    openCoatFront: Boolean,
     isProcessingCutout: Boolean,
     onDragMannequin: (Float) -> Unit,
     onSelectLayer: (GarmentCategory?) -> Unit,
     onTransformLayer: (GarmentCategory, Float, Float, Float, Float) -> Unit,
     onResetStage: () -> Unit,
+    onToggleOpenCoatFront: () -> Unit,
     onPickUserBodyPhoto: () -> Unit,
     onClearUserBodyPhoto: () -> Unit,
     onAttachCutoutForGarment: (Garment) -> Unit
 ) {
-    val photoLayersCount = layers.values.count { !it.photoUri.isNullOrBlank() }
+    val hasOuterwear = layers.containsKey(GarmentCategory.OUTERWEAR)
+    val hasCoatOverTop = layers.containsKey(GarmentCategory.TOP) && hasOuterwear
+    var reset3DSignal by remember { mutableIntStateOf(0) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Stage header bar
@@ -135,31 +155,64 @@ fun InteractiveMannequinStage(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (userBodyPhotoUri != null) {
                         "PROVA SU TUA FOTO"
                     } else {
-                        "MANICHINO ${mannequinModel.labelIt.uppercase()}"
+                        "MANICHINO 3D ${mannequinModel.labelIt.uppercase()}"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = TuscanBronze
                 )
                 Text(
-                    text = if (photoLayersCount > 0) {
-                        "Trascina o pizzica i capi scontornati"
-                    } else {
-                        "${rotationDegrees.toInt()}° — Trascina per ruotare"
+                    text = when {
+                        userBodyPhotoUri != null -> "Trascina o pizzica i capi scontornati sulla foto"
+                        hasCoatOverTop -> "Cappotto 3D sopra il Top • Trascina per ruotare 360°"
+                        else -> "Trascina per ruotare 360° • Pizzica per zoom"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+
+            Spacer(modifier = Modifier.width(6.dp))
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (hasOuterwear) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = if (openCoatFront) ChampagneMist else OpticalWhite,
+                        border = BorderStroke(1.dp, if (openCoatFront) ChampagneGold else PaleGoldHairline),
+                        modifier = Modifier
+                            .clickable { onToggleOpenCoatFront() }
+                            .testTag("toggle_open_coat_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Layers,
+                                contentDescription = "Apri o chiudi cappotto 3D",
+                                tint = TuscanBronze,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (openCoatFront) "APERTO" else "CHIUSO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ArchitecturalInk
+                            )
+                        }
+                    }
+                }
+
                 Surface(
                     shape = RoundedCornerShape(4.dp),
                     color = if (userBodyPhotoUri != null) ArchitecturalInk else OpticalWhite,
@@ -180,7 +233,7 @@ fun InteractiveMannequinStage(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (userBodyPhotoUri != null) "CAMBIA FOTO" else "MIA FOTO",
+                            text = if (userBodyPhotoUri != null) "FOTO" else "MIA FOTO",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (userBodyPhotoUri != null) OpticalWhite else ArchitecturalInk
                         )
@@ -198,7 +251,7 @@ fun InteractiveMannequinStage(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Torna al manichino",
+                            contentDescription = "Torna al manichino 3D",
                             tint = ArchitecturalInk,
                             modifier = Modifier
                                 .padding(6.dp)
@@ -212,12 +265,15 @@ fun InteractiveMannequinStage(
                     color = OpticalWhite,
                     border = BorderStroke(1.dp, PaleGoldHairline),
                     modifier = Modifier
-                        .clickable { onResetStage() }
+                        .clickable {
+                            reset3DSignal++
+                            onResetStage()
+                        }
                         .testTag("reset_mannequin_stage_button")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.RestartAlt,
-                        contentDescription = "Ripristina posizioni",
+                        contentDescription = "Ripristina vista 3D",
                         tint = TuscanBronze,
                         modifier = Modifier
                             .padding(6.dp)
@@ -227,40 +283,76 @@ fun InteractiveMannequinStage(
             }
         }
 
-        // Interactive Canvas Stage
+        // Main Interactive Stage: Real-Time 3D Mannequin (default) OR Personal Body Photo Overlay
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(370.dp),
-            shape = RoundedCornerShape(6.dp),
+                .height(410.dp),
+            shape = RoundedCornerShape(8.dp),
             color = OpticalWhite,
             border = BorderStroke(1.dp, PaleGoldHairline)
         ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clipToBounds()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFFFAF8F3), Color(0xFFF1ECE1))
-                        )
+            if (userBodyPhotoUri == null) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Mannequin3DViewport(
+                        mannequinModel = mannequinModel,
+                        layers = layers,
+                        openCoatFront = openCoatFront,
+                        resetCameraSignal = reset3DSignal,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    .pointerInput(userBodyPhotoUri) {
-                        detectTapGestures(onTap = { onSelectLayer(null) })
-                    }
-                    .pointerInput(userBodyPhotoUri) {
-                        if (userBodyPhotoUri == null) {
-                            detectHorizontalDragGestures { _, dragAmount ->
-                                onDragMannequin(dragAmount * 0.55f)
+
+                    if (layers.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = OpticalWhite.copy(alpha = 0.90f),
+                            border = BorderStroke(0.8.dp, PaleGoldHairline),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Checkroom,
+                                    contentDescription = null,
+                                    tint = TuscanBronze,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "${layers.size} CAPI 3D",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ArchitecturalInk
+                                )
                             }
                         }
                     }
-            ) {
-                val stageWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
-                val stageHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
-                // Base Layer: User Body Photo OR Sculpted Atelier Mannequin
-                if (userBodyPhotoUri != null) {
+                    if (isProcessingCutout) {
+                        CutoutLoadingOverlay()
+                    }
+                }
+            } else {
+                // Personal Full-Body Photo Mode with Draggable ML Kit Cutout Layers
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0xFFFDFCF9), Color(0xFFF4EFE6), Color(0xFFEBE4D7))
+                            )
+                        )
+                        .pointerInput(userBodyPhotoUri) {
+                            detectTapGestures(onTap = { onSelectLayer(null) })
+                        }
+                ) {
+                    val stageWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
+                    val stageHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
+
                     AsyncImage(
                         model = userBodyPhotoUri,
                         contentDescription = "Silhouette personale",
@@ -269,88 +361,127 @@ fun InteractiveMannequinStage(
                             .fillMaxSize()
                             .padding(6.dp)
                     )
-                } else {
-                    AtelierMannequinBackdropCanvas(
-                        mannequinModel = mannequinModel,
-                        layersWithoutPhotos = layers.filterValues { it.photoUri.isNullOrBlank() },
-                        rotationDegrees = rotationDegrees
-                    )
-                }
 
-                // Real Photo Cutout Layers in Sartorial Z-Order
-                SartorialZOrder.forEach { category ->
-                    val garment = layers[category] ?: return@forEach
-                    val photoUri = garment.photoUri?.takeIf { it.isNotBlank() } ?: return@forEach
-                    val slot = mannequinSlotFor(category)
-                    val transform = transforms[category] ?: LayerTransform()
-                    val isSelected = activeCategory == category
+                    SartorialZOrder.forEach { category ->
+                        val garment = layers[category] ?: return@forEach
+                        val photoUri = garment.photoUri?.takeIf { it.isNotBlank() } ?: return@forEach
+                        val slot = bodyPhotoSlotFor(category)
+                        val transform = transforms[category] ?: LayerTransform()
+                        val isSelected = activeCategory == category
+                        val revealTopThroughCoat = category == GarmentCategory.OUTERWEAR &&
+                            openCoatFront &&
+                            layers.containsKey(GarmentCategory.TOP)
 
-                    val boxW = maxWidth * slot.widthFraction
-                    val boxH = maxHeight * slot.heightFraction
-                    val baseX = stageWidthPx * slot.centerXFraction - with(LocalDensity.current) { boxW.toPx() } / 2f
-                    val baseY = stageHeightPx * slot.centerYFraction - with(LocalDensity.current) { boxH.toPx() } / 2f
+                        val boxW = maxWidth * slot.widthFraction
+                        val boxH = maxHeight * slot.heightFraction
+                        val baseX = stageWidthPx * slot.centerXFraction - with(LocalDensity.current) { boxW.toPx() } / 2f
+                        val baseY = stageHeightPx * slot.centerYFraction - with(LocalDensity.current) { boxH.toPx() } / 2f
 
-                    Box(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (baseX + transform.offsetX).roundToInt(),
-                                    (baseY + transform.offsetY).roundToInt()
+                        Box(
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        (baseX + transform.offsetX).roundToInt(),
+                                        (baseY + transform.offsetY).roundToInt()
+                                    )
+                                }
+                                .size(width = boxW, height = boxH)
+                                .graphicsLayer {
+                                    scaleX = transform.scale
+                                    scaleY = transform.scale
+                                    rotationZ = slot.defaultRotation + transform.rotation
+                                    if (revealTopThroughCoat) {
+                                        compositingStrategy = CompositingStrategy.Offscreen
+                                    }
+                                }
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 1.4.dp,
+                                            color = ChampagneGold,
+                                            shape = RoundedCornerShape(6.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .pointerInput(category, garment.id) {
+                                    detectTapGestures(onTap = { onSelectLayer(category) })
+                                }
+                                .pointerInput(category, garment.id) {
+                                    detectTransformGestures { _, pan, zoom, rotation ->
+                                        onTransformLayer(category, pan.x, pan.y, zoom, rotation)
+                                    }
+                                }
+                                .testTag("stage_layer_${category.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedContent(
+                                targetState = photoUri,
+                                transitionSpec = {
+                                    (fadeIn(tween(200)) + scaleIn(initialScale = 0.94f, animationSpec = tween(200))) togetherWith
+                                        fadeOut(tween(140))
+                                },
+                                label = "garment_layer_${category.name}"
+                            ) { targetPhotoUri ->
+                                AsyncImage(
+                                    model = targetPhotoUri,
+                                    contentDescription = garment.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(
+                                            if (revealTopThroughCoat) {
+                                                Modifier.drawWithContent {
+                                                    drawContent()
+                                                    val vPath = Path().apply {
+                                                        moveTo(size.width * 0.38f, 0f)
+                                                        lineTo(size.width * 0.62f, 0f)
+                                                        cubicTo(
+                                                            size.width * 0.59f, size.height * 0.22f,
+                                                            size.width * 0.55f, size.height * 0.42f,
+                                                            size.width * 0.54f, size.height * 0.88f
+                                                        )
+                                                        lineTo(size.width * 0.46f, size.height * 0.88f)
+                                                        cubicTo(
+                                                            size.width * 0.45f, size.height * 0.42f,
+                                                            size.width * 0.41f, size.height * 0.22f,
+                                                            size.width * 0.38f, 0f
+                                                        )
+                                                        close()
+                                                    }
+                                                    drawPath(
+                                                        path = vPath,
+                                                        color = Color.Black,
+                                                        blendMode = BlendMode.DstOut
+                                                    )
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                 )
                             }
-                            .size(width = boxW, height = boxH)
-                            .graphicsLayer {
-                                scaleX = transform.scale
-                                scaleY = transform.scale
-                                rotationZ = slot.defaultRotation + transform.rotation
-                            }
-                            .then(
-                                if (isSelected) {
-                                    Modifier.border(
-                                        width = 1.4.dp,
-                                        color = ChampagneGold,
-                                        shape = RoundedCornerShape(6.dp)
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .pointerInput(category, garment.id) {
-                                detectTapGestures(onTap = { onSelectLayer(category) })
-                            }
-                            .pointerInput(category, garment.id) {
-                                detectTransformGestures { _, pan, zoom, rotation ->
-                                    onTransformLayer(category, pan.x, pan.y, zoom, rotation)
-                                }
-                            }
-                            .testTag("stage_layer_${category.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AsyncImage(
-                            model = photoUri,
-                            contentDescription = garment.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        }
                     }
-                }
 
-                if (isProcessingCutout) {
-                    CutoutLoadingOverlay()
+                    if (isProcessingCutout) {
+                        CutoutLoadingOverlay()
+                    }
                 }
             }
         }
 
-        // Precision controls for active layer (or subtle hint)
+        // Precision controls for active cutout layer in personal body photo mode
         val activeGarment = activeCategory?.let { layers[it] }
-        if (activeCategory != null && activeGarment != null) {
+        if (userBodyPhotoUri != null && activeCategory != null && activeGarment != null) {
             ActiveLayerControlBar(
                 category = activeCategory,
                 garment = activeGarment,
-                onScaleDown = { onTransformLayer(activeCategory, 0f, 0f, 0.88f, 0f) },
-                onScaleUp = { onTransformLayer(activeCategory, 0f, 0f, 1.12f, 0f) },
-                onRotateLeft = { onTransformLayer(activeCategory, 0f, 0f, 1f, -6f) },
-                onRotateRight = { onTransformLayer(activeCategory, 0f, 0f, 1f, 6f) },
+                onScaleDown = { onTransformLayer(activeCategory, 0f, 0f, 0.90f, 0f) },
+                onScaleUp = { onTransformLayer(activeCategory, 0f, 0f, 1.10f, 0f) },
+                onRotateLeft = { onTransformLayer(activeCategory, 0f, 0f, 1f, -5f) },
+                onRotateRight = { onTransformLayer(activeCategory, 0f, 0f, 1f, 5f) },
                 onAttachPhoto = { onAttachCutoutForGarment(activeGarment) }
             )
         }
@@ -418,7 +549,7 @@ fun InteractiveFlatLayStage(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(370.dp),
-            shape = RoundedCornerShape(6.dp),
+            shape = RoundedCornerShape(8.dp),
             color = OpticalWhite,
             border = BorderStroke(1.dp, PaleGoldHairline)
         ) {
@@ -435,7 +566,6 @@ fun InteractiveFlatLayStage(
                         detectTapGestures(onTap = { onSelectLayer(null) })
                     }
             ) {
-                // Architectural studio framing lines
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val margin = 14.dp.toPx()
                     drawRect(
@@ -454,7 +584,7 @@ fun InteractiveFlatLayStage(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Selezioni i capi dal nastro inferiore per comporre il moodboard flat-lay.",
+                            text = "Scorra i caroselli inferiori per comporre il moodboard flat-lay.",
                             style = EditorialItalicStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -658,16 +788,16 @@ private fun ActiveLayerControlBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onScaleDown, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onScaleDown, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.Remove, contentDescription = "Riduci scala", tint = ArchitecturalInk)
                 }
-                IconButton(onClick = onScaleUp, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onScaleUp, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Outlined.Add, contentDescription = "Aumenta scala", tint = ArchitecturalInk)
                 }
-                IconButton(onClick = onRotateLeft, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onRotateLeft, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.RotateLeft, contentDescription = "Ruota sinistra", tint = ArchitecturalInk)
                 }
-                IconButton(onClick = onRotateRight, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onRotateRight, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.RotateRight, contentDescription = "Ruota destra", tint = ArchitecturalInk)
                 }
             }
@@ -680,7 +810,7 @@ private fun CutoutLoadingOverlay() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(OpticalWhite.copy(alpha = 0.78f)),
+            .background(OpticalWhite.copy(alpha = 0.80f)),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -692,146 +822,6 @@ private fun CutoutLoadingOverlay() {
                 text = "SCONTORNO ML KIT ON-DEVICE...",
                 style = MaterialTheme.typography.labelSmall,
                 color = ArchitecturalInk
-            )
-        }
-    }
-}
-
-@Composable
-private fun AtelierMannequinBackdropCanvas(
-    mannequinModel: MannequinModel,
-    layersWithoutPhotos: Map<GarmentCategory, Garment>,
-    rotationDegrees: Float
-) {
-    val topColor = layersWithoutPhotos[GarmentCategory.TOP]?.let { ColorHarmonyEngine.parseHexColor(it.colorHex) }
-    val outerColor = layersWithoutPhotos[GarmentCategory.OUTERWEAR]?.let { ColorHarmonyEngine.parseHexColor(it.colorHex) }
-    val bottomColor = layersWithoutPhotos[GarmentCategory.BOTTOM]?.let { ColorHarmonyEngine.parseHexColor(it.colorHex) }
-    val shoesColor = layersWithoutPhotos[GarmentCategory.SHOES]?.let { ColorHarmonyEngine.parseHexColor(it.colorHex) }
-    val accColor = layersWithoutPhotos[GarmentCategory.ACCESSORIES]?.let { ColorHarmonyEngine.parseHexColor(it.colorHex) }
-
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val cx = size.width / 2f
-        val h = size.height
-        val rad = Math.toRadians(rotationDegrees.toDouble())
-        val widthFactor = (0.72f + 0.28f * abs(cos(rad)).toFloat())
-        val isHomme = mannequinModel == MannequinModel.HOMME
-
-        // Pedestal shadow & couture brass stand
-        drawOval(
-            color = PaleGoldHairline,
-            topLeft = Offset(cx - 64f, h - 22f),
-            size = Size(128f, 14f)
-        )
-        drawLine(
-            color = ChampagneGold,
-            start = Offset(cx, h * 0.13f),
-            end = Offset(cx, h - 16f),
-            strokeWidth = 3f
-        )
-
-        // Sculpted atelier neck finial
-        drawCircle(
-            color = TuscanBronze,
-            radius = 10f,
-            center = Offset(cx, h * 0.11f)
-        )
-
-        val shoulderHalf = (if (isHomme) 64f else 52f) * widthFactor
-        val waistHalf = (if (isHomme) 48f else 36f) * widthFactor
-        val hipHalf = (if (isHomme) 52f else 56f) * widthFactor
-
-        // Sculpted linen dress-form torso
-        val torsoPath = Path().apply {
-            moveTo(cx - 14f, h * 0.15f)
-            lineTo(cx + 14f, h * 0.15f)
-            lineTo(cx + shoulderHalf, h * 0.22f)
-            lineTo(cx + waistHalf, h * 0.47f)
-            lineTo(cx + hipHalf, h * 0.56f)
-            lineTo(cx - hipHalf, h * 0.56f)
-            lineTo(cx - waistHalf, h * 0.47f)
-            lineTo(cx - shoulderHalf, h * 0.22f)
-            close()
-        }
-        drawPath(
-            path = torsoPath,
-            brush = Brush.verticalGradient(listOf(Color(0xFFEDE6DA), Color(0xFFDCD2C2)))
-        )
-        drawPath(path = torsoPath, color = ChampagneGold, style = Stroke(width = 1.5f))
-
-        // Vertical tailoring seam line
-        drawLine(
-            color = ChampagneGold.copy(alpha = 0.55f),
-            start = Offset(cx, h * 0.15f),
-            end = Offset(cx, h * 0.56f),
-            strokeWidth = 1f
-        )
-
-        // Vector drapery fallback for garments without a photo yet
-        if (topColor != null) {
-            drawPath(path = torsoPath, color = topColor.copy(alpha = 0.92f))
-            drawPath(path = torsoPath, color = ChampagneGold.copy(alpha = 0.6f), style = Stroke(width = 1.2f))
-        }
-
-        if (outerColor != null) {
-            val leftLapel = Path().apply {
-                moveTo(cx - 16f, h * 0.16f)
-                lineTo(cx - shoulderHalf - 8f, h * 0.22f)
-                lineTo(cx - hipHalf - 5f, h * 0.62f)
-                lineTo(cx - 10f, h * 0.62f)
-                lineTo(cx - 12f, h * 0.34f)
-                close()
-            }
-            val rightLapel = Path().apply {
-                moveTo(cx + 16f, h * 0.16f)
-                lineTo(cx + shoulderHalf + 8f, h * 0.22f)
-                lineTo(cx + hipHalf + 5f, h * 0.62f)
-                lineTo(cx + 10f, h * 0.62f)
-                lineTo(cx + 12f, h * 0.34f)
-                close()
-            }
-            drawPath(leftLapel, color = outerColor)
-            drawPath(rightLapel, color = outerColor)
-            drawPath(leftLapel, color = ChampagneGold, style = Stroke(width = 1f))
-            drawPath(rightLapel, color = ChampagneGold, style = Stroke(width = 1f))
-        }
-
-        if (bottomColor != null) {
-            val legWidth = (hipHalf * 0.85f).coerceAtLeast(22f)
-            drawRoundRect(
-                color = bottomColor,
-                topLeft = Offset(cx - hipHalf + 4f, h * 0.56f),
-                size = Size(legWidth, h * 0.30f),
-                cornerRadius = CornerRadius(6f, 6f)
-            )
-            drawRoundRect(
-                color = bottomColor,
-                topLeft = Offset(cx + 2f, h * 0.56f),
-                size = Size(legWidth, h * 0.30f),
-                cornerRadius = CornerRadius(6f, 6f)
-            )
-        }
-
-        if (shoesColor != null) {
-            drawRoundRect(
-                color = shoesColor,
-                topLeft = Offset(cx - 40f * widthFactor, h * 0.87f),
-                size = Size(30f * widthFactor, 14f),
-                cornerRadius = CornerRadius(5f, 5f)
-            )
-            drawRoundRect(
-                color = shoesColor,
-                topLeft = Offset(cx + 10f * widthFactor, h * 0.87f),
-                size = Size(30f * widthFactor, 14f),
-                cornerRadius = CornerRadius(5f, 5f)
-            )
-        }
-
-        if (accColor != null) {
-            drawRoundRect(
-                color = accColor,
-                topLeft = Offset(cx - waistHalf, h * 0.46f),
-                size = Size(waistHalf * 2f, 9f),
-                cornerRadius = CornerRadius(3f, 3f)
             )
         }
     }

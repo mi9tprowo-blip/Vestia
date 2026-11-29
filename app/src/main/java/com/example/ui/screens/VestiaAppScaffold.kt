@@ -71,6 +71,9 @@ import com.example.model.MannequinModel
 import com.example.model.NotificationKind
 import com.example.model.UiState
 import com.example.notifications.VestiaNotificationManager
+import com.example.ui.components.OutfitCalendarSheetContent
+import com.example.ui.components.PackingCapsuleSheetContent
+import com.example.ui.components.WardrobeAnalyticsSheetContent
 import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.AtelierSage
 import com.example.ui.theme.ChampagneGold
@@ -105,15 +108,25 @@ fun VestiaAppScaffold(
 
     var currentTab by remember { mutableStateOf(VestiaTab.WARDROBE) }
     var showAddGarmentSheet by remember { mutableStateOf(false) }
+    var showCalendarSheet by remember { mutableStateOf(false) }
+    var showPackingSheet by remember { mutableStateOf(false) }
+    var showAnalyticsSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val garmentsState by viewModel.garmentsState.collectAsStateWithLifecycle()
     val outfitsState by viewModel.outfitsState.collectAsStateWithLifecycle()
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
+    val calendarEntries by viewModel.calendarEntries.collectAsStateWithLifecycle()
+    val wardrobeInsights by viewModel.wardrobeInsights.collectAsStateWithLifecycle()
+    val batchImportProgress by viewModel.batchImportProgress.collectAsStateWithLifecycle()
+    val packingCapsule by viewModel.packingCapsule.collectAsStateWithLifecycle()
+    val packingLoading by viewModel.packingLoading.collectAsStateWithLifecycle()
+    val backupInProgress by viewModel.backupInProgress.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val dailyLook by viewModel.dailyLook.collectAsStateWithLifecycle()
     val fittingState by viewModel.fittingState.collectAsStateWithLifecycle()
+    val outfitSaving by viewModel.outfitSaving.collectAsStateWithLifecycle()
     val stylistMessages by viewModel.stylistMessages.collectAsStateWithLifecycle()
     val stylistLoading by viewModel.stylistLoading.collectAsStateWithLifecycle()
     val stylistError by viewModel.stylistError.collectAsStateWithLifecycle()
@@ -221,7 +234,7 @@ fun VestiaAppScaffold(
                                                 .background(if (viewModel.isPreviewMode) ChampagneGold else AtelierSage)
                                         )
                                         Text(
-                                            text = if (viewModel.isPreviewMode) "PROVVISORIA" else "CLOUD",
+                                            text = if (viewModel.isPreviewMode) "PROVVISORIA" else "GOOGLE • LOCALE",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = TuscanBronze
                                         )
@@ -356,6 +369,18 @@ fun VestiaAppScaffold(
                             },
                             onUpdateGarmentTags = { garmentId, tags ->
                                 viewModel.updateGarmentStyleTags(garmentId, tags)
+                            },
+                            batchImportProgress = batchImportProgress,
+                            calendarEntriesCount = calendarEntries.size,
+                            onBatchImportPhotos = { uris ->
+                                viewModel.batchImportGarmentPhotos(context, uris)
+                            },
+                            onOpenCalendar = { showCalendarSheet = true },
+                            onOpenPackingCapsule = { showPackingSheet = true },
+                            onOpenAnalytics = { showAnalyticsSheet = true },
+                            onToggleLaundry = { garment -> viewModel.toggleGarmentInLaundry(garment) },
+                            onSaveEditedCutout = { garmentId, editedBitmap ->
+                                viewModel.saveEditedGarmentCutout(context, garmentId, editedBitmap)
                             }
                         )
 
@@ -364,6 +389,8 @@ fun VestiaAppScaffold(
                             outfitsState = outfitsState,
                             fittingState = fittingState,
                             mannequinModel = MannequinModel.fromRaw(profile?.mannequinModel),
+                            isSavingOutfit = outfitSaving,
+                            isPreviewMode = viewModel.isPreviewMode,
                             onModeChange = { viewModel.setFittingMode(it) },
                             onRotateMannequin = { viewModel.rotateMannequin(it) },
                             onSelectStageLayer = { viewModel.selectStageLayer(it) },
@@ -378,14 +405,39 @@ fun VestiaAppScaffold(
                                 )
                             },
                             onResetStage = { isFlatLay -> viewModel.resetStageTransforms(isFlatLay) },
+                            onToggleOpenCoatFront = { viewModel.toggleOpenCoatFront() },
                             onUserBodyPhotoChanged = { uri -> viewModel.setUserBodyPhotoUri(uri) },
                             onUpdateGarmentPhoto = { garmentId, photoUri, bitmap, statusNote ->
                                 viewModel.updateGarmentPhotoWithAutoTag(garmentId, photoUri, bitmap, statusNote)
                             },
+                            onQuickAddPhotoToCarousel = { category, photoUri, bitmap, statusNote ->
+                                viewModel.quickAddPhotoGarmentToCarousel(category, photoUri, bitmap, statusNote)
+                            },
+                            onSelectCategoryGarment = { category, garment ->
+                                viewModel.setFittingLayer(category, garment)
+                            },
                             onToggleLayer = { viewModel.toggleFittingLayer(it) },
-                            onApplyDailyLook = { viewModel.applyDailyLookToFittingRoom() },
+                            onGenerateOutfit = { viewModel.generateSmartOutfit() },
+                            onSelectGeneratorMood = { moodTag -> viewModel.setGeneratorMoodTag(moodTag) },
                             onSaveOutfit = { title, occasion -> viewModel.saveCurrentFittingOutfit(title, occasion) },
-                            onDeleteOutfit = { viewModel.deleteOutfit(it) }
+                            onSaveCombination = { title, occasion, garments, onSaved ->
+                                viewModel.saveOutfitCombination(title, occasion, garments, onSaved)
+                            },
+                            onTrySavedOutfit = { outfit ->
+                                viewModel.loadSavedOutfitIntoFittingRoom(outfit)
+                            },
+                            onWearSavedOutfit = { outfit ->
+                                viewModel.recordSavedOutfitWorn(outfit) { g, _ ->
+                                    VestiaNotificationManager.scheduleFiberRestAlert(
+                                        context = context,
+                                        garment = g,
+                                        enabled = profile?.fiberRestAlertsEnabled ?: true
+                                    )
+                                }
+                            },
+                            onDeleteOutfit = { viewModel.deleteOutfit(it) },
+                            onShareCurrentOutfit = { viewModel.shareCurrentFittingOutfit(context) },
+                            onShareSavedOutfit = { outfit -> viewModel.shareSavedOutfit(context, outfit) }
                         )
 
                         VestiaTab.STYLIST -> StylistScreen(
@@ -443,6 +495,9 @@ fun VestiaAppScaffold(
                                 }
                             },
                             onMarkNotificationRead = { viewModel.markNotificationRead(it) },
+                            backupInProgress = backupInProgress,
+                            onExportBackupZip = { uri -> viewModel.exportWardrobeBackup(context, uri) },
+                            onImportBackupZip = { uri -> viewModel.importWardrobeBackup(context, uri) },
                             onSignOut = {
                                 if (viewModel.isPreviewMode) {
                                     onExitPreviewMode()
@@ -493,6 +548,78 @@ fun VestiaAppScaffold(
                         styleTags = styleTags,
                         onSuccess = { showAddGarmentSheet = false }
                     )
+                }
+            )
+        }
+    }
+
+    if (showCalendarSheet) {
+        val calSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showCalendarSheet = false },
+            sheetState = calSheetState,
+            containerColor = OpticalWhite
+        ) {
+            OutfitCalendarSheetContent(
+                entries = calendarEntries,
+                garments = (garmentsState as? UiState.Success)?.data ?: emptyList(),
+                savedOutfits = (outfitsState as? UiState.Success)?.data ?: emptyList(),
+                currentFittingGarments = fittingState.selectedLayers.values.toList(),
+                onAssignLookToDate = { dateIso, title, garmentIds, outfitId, isPlanned ->
+                    viewModel.saveOutfitToCalendar(
+                        dateIso = dateIso,
+                        title = title,
+                        garmentIds = garmentIds,
+                        outfitId = outfitId,
+                        isPlanned = isPlanned
+                    )
+                },
+                onOpenLookInFitting = { title, garmentIds ->
+                    viewModel.loadGarmentIdsIntoFittingRoom(title, garmentIds)
+                    showCalendarSheet = false
+                    currentTab = VestiaTab.FITTING
+                },
+                onDeleteEntry = { entryId -> viewModel.deleteCalendarEntry(entryId) }
+            )
+        }
+    }
+
+    if (showPackingSheet) {
+        val packSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPackingSheet = false },
+            sheetState = packSheetState,
+            containerColor = OpticalWhite
+        ) {
+            PackingCapsuleSheetContent(
+                defaultCity = profile?.city ?: "Milano",
+                capsule = packingCapsule,
+                isLoading = packingLoading,
+                onGenerateCapsule = { dest, days, mood ->
+                    viewModel.generatePackingCapsule(dest, days, mood)
+                },
+                onLoadCapsuleInFitting = { title, garmentIds ->
+                    viewModel.loadGarmentIdsIntoFittingRoom(title, garmentIds)
+                    showPackingSheet = false
+                    currentTab = VestiaTab.FITTING
+                }
+            )
+        }
+    }
+
+    if (showAnalyticsSheet) {
+        val analyticsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAnalyticsSheet = false },
+            sheetState = analyticsSheetState,
+            containerColor = OpticalWhite
+        ) {
+            WardrobeAnalyticsSheetContent(
+                insights = wardrobeInsights,
+                onCreateLookWithForgotten = { forgotten ->
+                    viewModel.createOutfitForForgottenGarment(forgotten)
+                    showAnalyticsSheet = false
+                    currentTab = VestiaTab.FITTING
                 }
             )
         }

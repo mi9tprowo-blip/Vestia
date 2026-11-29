@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
@@ -102,7 +103,7 @@ object GarmentCutoutEngine {
             val foreground = result.foregroundBitmap
 
             if (foreground != null) {
-                val trimmed = trimTransparentBounds(foreground, paddingPx = 12)
+                val trimmed = trimTransparentBounds(foreground, paddingPx = 6)
                 if (trimmed != null) {
                     val cutoutFile = File(cutoutsDir, "cutout_$token.png")
                     withContext(Dispatchers.IO) {
@@ -139,6 +140,24 @@ object GarmentCutoutEngine {
     }
 
     /**
+     * Persists a manually refined transparent cutout Bitmap (after touch-eraser touch-up)
+     * as a fresh PNG in app-private storage so Coil and Filament reload it cleanly.
+     */
+    suspend fun saveEditedCutoutBitmap(
+        context: Context,
+        editedBitmap: Bitmap
+    ): Uri = withContext(Dispatchers.IO) {
+        val cutoutsDir = File(context.filesDir, "cutouts").apply { mkdirs() }
+        val token = UUID.randomUUID().toString().take(12)
+        val trimmed = trimTransparentBounds(editedBitmap, paddingPx = 6) ?: editedBitmap
+        val outFile = File(cutoutsDir, "cutout_edit_$token.png")
+        FileOutputStream(outFile).use { out ->
+            trimmed.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        Uri.fromFile(outFile)
+    }
+
+    /**
      * Persists an optional user full-body photo locally for real garment try-on in the Fitting Room.
      */
     suspend fun saveUserBodyPhoto(context: Context, sourceBitmap: Bitmap): Uri =
@@ -165,6 +184,42 @@ object GarmentCutoutEngine {
     fun clearUserBodyPhoto(context: Context) {
         val atelierDir = File(context.filesDir, "atelier")
         atelierDir.listFiles { f -> f.name.endsWith(USER_BODY_FILENAME) }?.forEach { it.delete() }
+    }
+
+    /**
+     * Creates a temporary FileProvider URI for zero-permission system camera capture
+     * via ActivityResultContracts.TakePicture().
+     */
+    fun createCameraCaptureUri(context: Context): Uri {
+        val captureDir = File(context.cacheDir, "camera_captures").apply { mkdirs() }
+        val file = File(captureDir, "capture_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.jpg")
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
+    /**
+     * Deletes locally persisted cutout/original image files when a garment is removed,
+     * keeping device storage lean even across 100+ garments.
+     */
+    fun deleteCutoutFiles(photoUri: String?) {
+        if (photoUri.isNullOrBlank()) return
+        try {
+            val parsed = Uri.parse(photoUri)
+            if (parsed.scheme == "file") {
+                val file = parsed.path?.let { File(it) } ?: return
+                if (file.exists()) file.delete()
+                val parent = file.parentFile ?: return
+                val token = file.name
+                    .removePrefix("cutout_")
+                    .removePrefix("orig_")
+                    .substringBefore(".")
+                if (token.isNotBlank()) {
+                    File(parent, "cutout_$token.png").takeIf { it.exists() }?.delete()
+                    File(parent, "orig_$token.jpg").takeIf { it.exists() }?.delete()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(CUTOUT_TAG, "Unable to delete local cutout file for $photoUri", e)
+        }
     }
 
     private fun normalizeBitmap(source: Bitmap, maxSide: Int = MAX_DIMENSION_PX): Bitmap {

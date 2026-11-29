@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,12 +30,19 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.LocalLaundryService
+import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Unarchive
@@ -48,6 +56,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -63,11 +72,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -75,6 +86,7 @@ import com.example.domain.AtelierCareEngine
 import com.example.domain.ColorHarmonyEngine
 import com.example.domain.GarmentCutoutEngine
 import kotlinx.coroutines.launch
+import com.example.model.BatchImportProgress
 import com.example.model.DailyLookRecommendation
 import com.example.model.Garment
 import com.example.model.GarmentCategory
@@ -82,10 +94,12 @@ import com.example.model.GarmentSeason
 import com.example.model.GarmentStyleTag
 import com.example.model.UiState
 import com.example.model.WeatherSnapshot
+import com.example.ui.components.CutoutEraserDialog
 import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.AtelierSage
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.ChampagneMist
+import com.example.ui.theme.CoutureCrimson
 import com.example.ui.theme.EditorialItalicStyle
 import com.example.ui.theme.OpticalWhite
 import com.example.ui.theme.PaleGoldHairline
@@ -100,6 +114,7 @@ private enum class WardrobeFilter(val labelIt: String) {
     SHOES("Calzature"),
     ACCESSORIES("Accessori"),
     RESTING("In Riposo"),
+    LAUNDRY("Lavanderia"),
     ARCHIVE("Archivio")
 }
 
@@ -119,14 +134,32 @@ fun WardrobeScreen(
     onDeleteGarment: (Garment) -> Unit,
     onAddGarmentToFitting: (Garment) -> Unit,
     onUpdateGarmentPhoto: (garmentId: String, photoUri: String, bitmap: Bitmap?, statusNote: String) -> Unit,
-    onUpdateGarmentTags: (garmentId: String, styleTags: List<String>) -> Unit
+    onUpdateGarmentTags: (garmentId: String, styleTags: List<String>) -> Unit,
+    batchImportProgress: BatchImportProgress?,
+    calendarEntriesCount: Int,
+    onBatchImportPhotos: (List<Uri>) -> Unit,
+    onOpenCalendar: () -> Unit,
+    onOpenPackingCapsule: () -> Unit,
+    onOpenAnalytics: () -> Unit,
+    onToggleLaundry: (Garment) -> Unit,
+    onSaveEditedCutout: (garmentId: String, Bitmap) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedFilter by remember { mutableStateOf(WardrobeFilter.ALL) }
     var selectedStyleTag by remember { mutableStateOf<GarmentStyleTag?>(null) }
     var inspectedGarment by remember { mutableStateOf<Garment?>(null) }
+    var erasingGarment by remember { mutableStateOf<Garment?>(null) }
     var cutoutProcessing by remember { mutableStateOf(false) }
+
+    // Zero-permission Android Photo Picker for Batch Multi-Photo Import (up to 12 items)
+    val batchPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 12)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onBatchImportPhotos(uris)
+        }
+    }
 
     val cutoutPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -197,14 +230,16 @@ fun WardrobeScreen(
 
         is UiState.Success -> {
             val allGarments = garmentsState.data
-            val restingCount = allGarments.count { !it.archived && AtelierCareEngine.isResting(it) }
+            val restingCount = allGarments.count { !it.archived && !it.inLaundry && AtelierCareEngine.isResting(it) }
+            val laundryCount = allGarments.count { !it.archived && it.inLaundry }
 
             val filteredGarments = remember(allGarments, selectedFilter, selectedStyleTag) {
                 val byPrimary = when (selectedFilter) {
                     WardrobeFilter.ALL -> allGarments.filter { !it.archived }
                     WardrobeFilter.ARCHIVE -> allGarments.filter { it.archived }
+                    WardrobeFilter.LAUNDRY -> allGarments.filter { !it.archived && it.inLaundry }
                     WardrobeFilter.RESTING -> allGarments.filter {
-                        !it.archived && AtelierCareEngine.isResting(it)
+                        !it.archived && !it.inLaundry && AtelierCareEngine.isResting(it)
                     }
                     WardrobeFilter.TOP -> allGarments.filter { !it.archived && it.category == GarmentCategory.TOP.name }
                     WardrobeFilter.BOTTOM -> allGarments.filter { !it.archived && it.category == GarmentCategory.BOTTOM.name }
@@ -242,6 +277,29 @@ fun WardrobeScreen(
                     )
                 }
 
+                // Atelier Quick Tools Strip: Batch Import, Calendar, Travel Capsule, Analytics
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    AtelierQuickToolsRow(
+                        calendarCount = calendarEntriesCount,
+                        isBatchImporting = batchImportProgress != null,
+                        onBatchImport = {
+                            batchPhotoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onOpenCalendar = onOpenCalendar,
+                        onOpenPacking = onOpenPackingCapsule,
+                        onOpenAnalytics = onOpenAnalytics
+                    )
+                }
+
+                // Live Batch Multi-Photo Import Progress Banner
+                if (batchImportProgress != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        BatchImportProgressCard(progress = batchImportProgress)
+                    }
+                }
+
                 // Category & Care Filter Ribbon
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(
@@ -252,10 +310,10 @@ fun WardrobeScreen(
                     ) {
                         WardrobeFilter.entries.forEach { filter ->
                             val selected = selectedFilter == filter
-                            val label = if (filter == WardrobeFilter.RESTING && restingCount > 0) {
-                                "${filter.labelIt} ($restingCount)"
-                            } else {
-                                filter.labelIt
+                            val label = when {
+                                filter == WardrobeFilter.RESTING && restingCount > 0 -> "${filter.labelIt} ($restingCount)"
+                                filter == WardrobeFilter.LAUNDRY && laundryCount > 0 -> "${filter.labelIt} ($laundryCount)"
+                                else -> filter.labelIt
                             }
                             FilterChip(
                                 selected = selected,
@@ -386,6 +444,13 @@ fun WardrobeScreen(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 },
+                onOpenCutoutEraser = {
+                    erasingGarment = liveGarment
+                },
+                onToggleLaundry = {
+                    onToggleLaundry(liveGarment)
+                    inspectedGarment = liveGarment.copy(inLaundry = !liveGarment.inLaundry)
+                },
                 onToggleTag = { tagName ->
                     val currentTags = liveGarment.styleTags
                     val updated = if (currentTags.contains(tagName)) {
@@ -414,6 +479,22 @@ fun WardrobeScreen(
                 }
             )
         }
+    }
+
+    // Manual Touch Cutout Eraser Full-Screen Dialog
+    val eraserTarget = erasingGarment
+    val eraserUri = eraserTarget?.photoUri
+    if (eraserTarget != null && !eraserUri.isNullOrBlank()) {
+        CutoutEraserDialog(
+            photoUri = eraserUri,
+            garmentName = eraserTarget.name,
+            onDismiss = { erasingGarment = null },
+            onSaveEditedBitmap = { editedBitmap ->
+                onSaveEditedCutout(eraserTarget.id, editedBitmap)
+                erasingGarment = null
+                inspectedGarment = null
+            }
+        )
     }
 }
 
@@ -667,8 +748,34 @@ private fun GarmentAtelierCard(
                     )
                 }
 
-                // Atelier Care Fiber Rest Badge top-right
-                if (restHours > 0) {
+                // Laundry or Atelier Care Fiber Rest Badge top-right
+                if (garment.inLaundry) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp),
+                        shape = RoundedCornerShape(3.dp),
+                        color = CoutureCrimson
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LocalLaundryService,
+                                contentDescription = "In lavanderia",
+                                tint = OpticalWhite,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "LAVANDERIA",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OpticalWhite
+                            )
+                        }
+                    }
+                } else if (restHours > 0) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -818,6 +925,8 @@ private fun GarmentDetailSheetContent(
     garment: Garment,
     isCuttingOutPhoto: Boolean,
     onAttachCutoutPhoto: () -> Unit,
+    onOpenCutoutEraser: () -> Unit,
+    onToggleLaundry: () -> Unit,
     onToggleTag: (String) -> Unit,
     onWearToday: () -> Unit,
     onAddToFitting: () -> Unit,
@@ -830,6 +939,7 @@ private fun GarmentDetailSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
             .padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1009,6 +1119,57 @@ private fun GarmentDetailSheetContent(
             }
         }
 
+        if (!garment.photoUri.isNullOrBlank()) {
+            OutlinedButton(
+                onClick = onOpenCutoutEraser,
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, PaleGoldHairline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("sheet_eraser_cutout_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoFixHigh,
+                    contentDescription = null,
+                    tint = TuscanBronze,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "RITOCCA SCONTORNO (GOMMA MANUALE)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ArchitecturalInk
+                )
+            }
+        }
+
+        OutlinedButton(
+            onClick = onToggleLaundry,
+            shape = RoundedCornerShape(4.dp),
+            border = BorderStroke(
+                1.dp,
+                if (garment.inLaundry) AtelierSage else CoutureCrimson.copy(alpha = 0.55f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("sheet_toggle_laundry_button")
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.LocalLaundryService,
+                contentDescription = null,
+                tint = if (garment.inLaundry) AtelierSage else CoutureCrimson,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (garment.inLaundry) "TORNA DISPONIBILE (LAVATO)" else "SEGNA IN LAVANDERIA",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (garment.inLaundry) AtelierSage else CoutureCrimson
+            )
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1100,5 +1261,161 @@ private fun DetailMetric(label: String, value: String) {
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = ArchitecturalInk
         )
+    }
+}
+
+@Composable
+private fun AtelierQuickToolsRow(
+    calendarCount: Int,
+    isBatchImporting: Boolean,
+    onBatchImport: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onOpenPacking: () -> Unit,
+    onOpenAnalytics: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("atelier_quick_tools_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        AtelierToolTile(
+            icon = Icons.Outlined.PhotoLibrary,
+            label = if (isBatchImporting) "IN CORSO" else "IMPORTA",
+            sublabel = "Fino a 12",
+            onClick = onBatchImport,
+            enabled = !isBatchImporting,
+            tag = "tool_batch_import",
+            modifier = Modifier.weight(1f)
+        )
+        AtelierToolTile(
+            icon = Icons.Outlined.CalendarMonth,
+            label = "DIARIO",
+            sublabel = if (calendarCount > 0) "$calendarCount log" else "Pianifica",
+            onClick = onOpenCalendar,
+            tag = "tool_calendar",
+            modifier = Modifier.weight(1f)
+        )
+        AtelierToolTile(
+            icon = Icons.Outlined.Luggage,
+            label = "VALIGIA",
+            sublabel = "Capsule",
+            onClick = onOpenPacking,
+            tag = "tool_packing",
+            modifier = Modifier.weight(1f)
+        )
+        AtelierToolTile(
+            icon = Icons.Outlined.Insights,
+            label = "ANALISI",
+            sublabel = "Rotazione",
+            onClick = onOpenAnalytics,
+            tag = "tool_analytics",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun AtelierToolTile(
+    icon: ImageVector,
+    label: String,
+    sublabel: String,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Surface(
+        modifier = modifier
+            .height(74.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(tag),
+        shape = RoundedCornerShape(6.dp),
+        color = OpticalWhite,
+        border = BorderStroke(1.dp, PaleGoldHairline)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = TuscanBronze,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ArchitecturalInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = sublabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatchImportProgressCard(progress: BatchImportProgress) {
+    val fraction = (progress.currentIndex.toFloat() / progress.totalCount.coerceAtLeast(1).toFloat())
+        .coerceIn(0f, 1f)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("batch_import_progress_card"),
+        shape = RoundedCornerShape(6.dp),
+        color = ChampagneMist,
+        border = BorderStroke(1.dp, ChampagneGold)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "IMPORTAZIONE MULTIPLA (${progress.currentIndex}/${progress.totalCount})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TuscanBronze
+                )
+                Text(
+                    text = "${(fraction * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ArchitecturalInk
+                )
+            }
+            LinearProgressIndicator(
+                progress = { fraction },
+                color = ArchitecturalInk,
+                trackColor = OpticalWhite,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+            Text(
+                text = progress.currentLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = ArchitecturalInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

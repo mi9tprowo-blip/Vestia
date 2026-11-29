@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -142,6 +143,7 @@ fun AddGarmentSheetContent(
     var cutoutResult by remember { mutableStateOf<GarmentCutoutResult?>(null) }
     var useCutoutVersion by remember { mutableStateOf(true) }
     var cutoutLoading by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
     val selectedPhotoUri: Uri? = when {
         cutoutResult == null -> null
@@ -168,24 +170,37 @@ fun AddGarmentSheetContent(
         }
     }
 
+    val processSelectedPhoto: (Uri) -> Unit = { uri ->
+        scope.launch {
+            cutoutLoading = true
+            val bitmap = loadBitmapFromUri(context, uri)
+            if (bitmap != null) {
+                onAnalyzePhoto(bitmap)
+                val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
+                cutoutResult = result
+                useCutoutVersion = result.wasCutOut
+            }
+            cutoutLoading = false
+        }
+    }
+
     // Zero-permission Android Photo Picker -> ML Kit On-Device Cutout + Gemini Vision
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            scope.launch {
-                cutoutLoading = true
-                val bitmap = loadBitmapFromUri(context, uri)
-                if (bitmap != null) {
-                    // Launch Gemini Vision analysis in parallel
-                    onAnalyzePhoto(bitmap)
-                    // Run ML Kit Subject Segmentation on-device (100% free)
-                    val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
-                    cutoutResult = result
-                    useCutoutVersion = result.wasCutOut
-                }
-                cutoutLoading = false
-            }
+            processSelectedPhoto(uri)
+        }
+    }
+
+    // Zero-permission System Camera Capture via FileProvider -> ML Kit Cutout + Gemini Vision
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val captured = pendingCameraUri
+        pendingCameraUri = null
+        if (success && captured != null) {
+            processSelectedPhoto(captured)
         }
     }
 
@@ -306,45 +321,75 @@ fun AddGarmentSheetContent(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    enabled = !visionLoading && !cutoutLoading,
-                    shape = RoundedCornerShape(4.dp),
-                    border = BorderStroke(1.dp, TuscanBronze),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("pick_photo_vision_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (visionLoading || cutoutLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = TuscanBronze,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (cutoutLoading) "SCONTORNO ML KIT..." else "ANALISI GEMINI VISION...",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ArchitecturalInk
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = null,
-                            tint = TuscanBronze,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "SCEGLI FOTO — SCONTORNA E CATALOGA",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ArchitecturalInk
-                        )
+                    Button(
+                        onClick = {
+                            val uri = GarmentCutoutEngine.createCameraCaptureUri(context)
+                            pendingCameraUri = uri
+                            cameraLauncher.launch(uri)
+                        },
+                        enabled = !visionLoading && !cutoutLoading,
+                        shape = RoundedCornerShape(4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ArchitecturalInk,
+                            contentColor = OpticalWhite
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("take_photo_vision_button")
+                    ) {
+                        if (cutoutLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = ChampagneGold,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.AddAPhoto,
+                                contentDescription = null,
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("SCATTA FOTO", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !visionLoading && !cutoutLoading,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, TuscanBronze),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("pick_photo_vision_button")
+                    ) {
+                        if (visionLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = TuscanBronze,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = TuscanBronze,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("GALLERIA", style = MaterialTheme.typography.labelSmall, color = ArchitecturalInk)
+                        }
                     }
                 }
 
@@ -606,7 +651,7 @@ fun AddGarmentSheetContent(
         ) {
             Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("SALVA E SINCRONIZZA NEL CLOUD", style = MaterialTheme.typography.labelMedium)
+            Text("SALVA NELL'ARMADIO LOCALE", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

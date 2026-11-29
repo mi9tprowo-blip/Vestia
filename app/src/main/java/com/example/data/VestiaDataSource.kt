@@ -1,5 +1,14 @@
 package com.example.data
 
+import android.content.Context
+import android.net.Uri
+import com.example.data.local.LocalCalendarDao
+import com.example.data.local.LocalGarmentDao
+import com.example.data.local.LocalGarmentEntity
+import com.example.data.local.OutfitCalendarEntryEntity
+import com.example.domain.BackupSummary
+import com.example.domain.GarmentCutoutEngine
+import com.example.domain.WardrobeBackupManager
 import com.example.model.ArmocromiaSeason
 import com.example.model.AtelierNotification
 import com.example.model.BodySilhouette
@@ -9,11 +18,13 @@ import com.example.model.GarmentSeason
 import com.example.model.GarmentStyleTag
 import com.example.model.MannequinModel
 import com.example.model.NotificationKind
+import com.example.model.OutfitCalendarEntry
 import com.example.model.SavedOutfit
 import com.example.model.UserStyleProfile
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 
 interface VestiaDataSource {
@@ -21,6 +32,7 @@ interface VestiaDataSource {
     fun observeGarments(userId: String): Flow<List<Garment>>
     fun observeOutfits(userId: String): Flow<List<SavedOutfit>>
     fun observeNotifications(userId: String): Flow<List<AtelierNotification>>
+    fun observeCalendarEntries(userId: String): Flow<List<OutfitCalendarEntry>>
 
     suspend fun ensureUserProfile(displayName: String, email: String?): Result<Unit>
 
@@ -61,6 +73,7 @@ interface VestiaDataSource {
     ): Result<Unit>
     suspend fun updateGarmentStyleTags(garmentId: String, styleTags: List<String>): Result<Unit>
     suspend fun setGarmentArchived(garmentId: String, archived: Boolean): Result<Unit>
+    suspend fun setGarmentInLaundry(garmentId: String, inLaundry: Boolean): Result<Unit>
     suspend fun deleteGarment(garmentId: String): Result<Unit>
 
     suspend fun saveOutfit(
@@ -74,16 +87,179 @@ interface VestiaDataSource {
     ): Result<String>
 
     suspend fun deleteOutfit(outfitId: String): Result<Unit>
+    suspend fun saveCalendarEntry(
+        dateIso: String,
+        title: String,
+        garmentIds: List<String>,
+        outfitId: String? = null,
+        isPlanned: Boolean = false,
+        weatherNote: String = ""
+    ): Result<Unit>
+    suspend fun deleteCalendarEntry(entryId: String): Result<Unit>
+    suspend fun exportLocalBackupZip(context: Context, destinationUri: Uri): Result<BackupSummary>
+    suspend fun importLocalBackupZip(context: Context, sourceUri: Uri): Result<BackupSummary>
     suspend fun logNotification(title: String, body: String, kind: NotificationKind): Result<Unit>
     suspend fun markNotificationRead(notificationId: String): Result<Unit>
     suspend fun seedStarterCapsule(): Result<Unit>
 }
 
 /**
- * Local in-memory repository used exclusively in "Modalita Provvisoria" (PIN 0000)
- * so the user can test every Vestia feature locally without touching Firestore unauthenticated.
+ * Shared starter capsule builder for local Room SQLite storage.
  */
-class LocalPreviewVestiaRepository : VestiaDataSource {
+fun buildStarterLocalEntities(userId: String): List<LocalGarmentEntity> {
+    val now = System.currentTimeMillis()
+    val prefix = if (userId == "preview_local_atelier") "prev" else "cap_${UUID.randomUUID().toString().take(4)}"
+    return listOf(
+        LocalGarmentEntity(
+            id = "${prefix}_1",
+            userId = userId,
+            name = "Cappotto Doppiopetto in Cashmere",
+            category = GarmentCategory.OUTERWEAR.name,
+            subcategory = "Cappotto",
+            fabric = "Cashmere",
+            brand = "Atelier Milano",
+            colorHex = "#1C2430",
+            colorName = "Blu Notte",
+            season = GarmentSeason.AUTUMN_WINTER.name,
+            formality = 8,
+            thermalWeight = 5,
+            careGuide = "Riposo 48h su gruccia sagomata in cedro; spazzolare delicatamente.",
+            editorialNotes = "Spalla costruita morbida, ideale sopra maglietta o maglieria fine.",
+            photoUri = null,
+            styleTagsCsv = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.WINTER.name, GarmentStyleTag.BUSINESS.name).joinToString(","),
+            archived = false,
+            wearCount = 0,
+            lastWornAtMillis = null,
+            createdAtMillis = now - 6_000L,
+            updatedAtMillis = now - 6_000L
+        ),
+        LocalGarmentEntity(
+            id = "${prefix}_2",
+            userId = userId,
+            name = "Blazer Sfoderato in Lana Vergine",
+            category = GarmentCategory.OUTERWEAR.name,
+            subcategory = "Blazer",
+            fabric = "Lana Vergine Super 120s",
+            brand = "Sartoria Biella",
+            colorHex = "#4D463F",
+            colorName = "Tortora Scuro",
+            season = GarmentSeason.ALL_SEASON.name,
+            formality = 8,
+            thermalWeight = 3,
+            careGuide = "Riposo 48h e vapore verticale leggero.",
+            editorialNotes = "Revers classico, versatile dal business al serale discreto.",
+            photoUri = null,
+            styleTagsCsv = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.BUSINESS.name, GarmentStyleTag.SPRING_AUTUMN.name).joinToString(","),
+            archived = false,
+            wearCount = 0,
+            lastWornAtMillis = null,
+            createdAtMillis = now - 5_000L,
+            updatedAtMillis = now - 5_000L
+        ),
+        LocalGarmentEntity(
+            id = "${prefix}_3",
+            userId = userId,
+            name = "T-Shirt Essenziale in Cotone Filo di Scozia",
+            category = GarmentCategory.TOP.name,
+            subcategory = "Maglietta",
+            fabric = "Cotone Egiziano",
+            brand = "Maglificio Como",
+            colorHex = "#F5F2EB",
+            colorName = "Avorio Ottico",
+            season = GarmentSeason.ALL_SEASON.name,
+            formality = 5,
+            thermalWeight = 2,
+            careGuide = "Lavaggio delicato a 30 gradi, asciugatura in piano.",
+            editorialNotes = "Girocollo pulito, perfetta da indossare sotto cappotto o blazer.",
+            photoUri = null,
+            styleTagsCsv = listOf(GarmentStyleTag.CASUAL.name, GarmentStyleTag.SUMMER.name, GarmentStyleTag.MINIMAL.name).joinToString(","),
+            archived = false,
+            wearCount = 0,
+            lastWornAtMillis = null,
+            createdAtMillis = now - 4_000L,
+            updatedAtMillis = now - 4_000L
+        ),
+        LocalGarmentEntity(
+            id = "${prefix}_4",
+            userId = userId,
+            name = "Dolcevita in Seta e Merino",
+            category = GarmentCategory.TOP.name,
+            subcategory = "Maglieria Fine",
+            fabric = "Seta e Lana Merino",
+            brand = "Maglificio Umbro",
+            colorHex = "#B8976C",
+            colorName = "Cammello Champagne",
+            season = GarmentSeason.AUTUMN_WINTER.name,
+            formality = 6,
+            thermalWeight = 4,
+            careGuide = "Riposo 24h piegato in piano; non appendere.",
+            editorialNotes = "Finezza rasata, perfetto sotto capospalla scuri.",
+            photoUri = null,
+            styleTagsCsv = listOf(GarmentStyleTag.SMART_CASUAL.name, GarmentStyleTag.WINTER.name, GarmentStyleTag.CASUAL.name).joinToString(","),
+            archived = false,
+            wearCount = 0,
+            lastWornAtMillis = null,
+            createdAtMillis = now - 3_000L,
+            updatedAtMillis = now - 3_000L
+        ),
+        LocalGarmentEntity(
+            id = "${prefix}_5",
+            userId = userId,
+            name = "Pantalone con Pince in Lana Fredda",
+            category = GarmentCategory.BOTTOM.name,
+            subcategory = "Pantalone Sartoriale",
+            fabric = "Lana Vergine",
+            brand = "Atelier Napoli",
+            colorHex = "#2A2B2E",
+            colorName = "Antracite",
+            season = GarmentSeason.ALL_SEASON.name,
+            formality = 8,
+            thermalWeight = 3,
+            careGuide = "Riposo 48h appeso per la piega con pinze foderate.",
+            editorialNotes = "Vita regolare con caduta dritta e risvolto 4cm.",
+            photoUri = null,
+            styleTagsCsv = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.BUSINESS.name, GarmentStyleTag.MINIMAL.name).joinToString(","),
+            archived = false,
+            wearCount = 0,
+            lastWornAtMillis = null,
+            createdAtMillis = now - 2_000L,
+            updatedAtMillis = now - 2_000L
+        ),
+        LocalGarmentEntity(
+            id = "${prefix}_6",
+            userId = userId,
+            name = "Mocassino in Vitello Scamosciato",
+            category = GarmentCategory.SHOES.name,
+            subcategory = "Mocassino",
+            fabric = "Pelle Vitello Scamosciato",
+            brand = "Calzoleria Marche",
+            colorHex = "#4B3629",
+            colorName = "Testa di Moro",
+            season = GarmentSeason.ALL_SEASON.name,
+            formality = 7,
+            thermalWeight = 2,
+            careGuide = "Tendiscarpe in legno di cedro dopo ogni utilizzo.",
+            editorialNotes = "Suola in cuoio cucita Blake, linea affusolata.",
+            photoUri = null,
+            styleTagsCsv = listOf(GarmentStyleTag.SMART_CASUAL.name, GarmentStyleTag.CASUAL.name, GarmentStyleTag.SPRING_AUTUMN.name).joinToString(","),
+            archived = false,
+            wearCount = 0,
+            lastWornAtMillis = null,
+            createdAtMillis = now - 1_000L,
+            updatedAtMillis = now - 1_000L
+        )
+    )
+}
+
+/**
+ * Local Room-backed repository used in "Modalita Provvisoria" (PIN 0000)
+ * so the user can test every Vestia feature locally with persistent on-device Room storage
+ * without touching Firestore unauthenticated.
+ */
+class LocalPreviewVestiaRepository(
+    private val localGarmentDao: LocalGarmentDao,
+    private val localCalendarDao: LocalCalendarDao
+) : VestiaDataSource {
 
     private val previewUid = "preview_local_atelier"
 
@@ -106,8 +282,6 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
         )
     )
 
-    private val garmentsFlow = MutableStateFlow(buildStarterGarments())
-
     private val outfitsFlow = MutableStateFlow(
         listOf(
             SavedOutfit(
@@ -119,7 +293,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
                 harmonyScore = 94,
                 harmonyType = "Neutro Architettonico",
                 weatherSummary = "Milano 14 C, Parzialmente nuvoloso",
-                stylistNote = "Cappotto Doppiopetto in Cashmere + Camicia in Popeline + Pantalone Antracite.",
+                stylistNote = "Cappotto Doppiopetto in Cashmere + T-Shirt Avorio + Pantalone Antracite.",
                 wornCount = 1,
                 createdAt = Timestamp.now(),
                 updatedAt = Timestamp.now()
@@ -132,8 +306,8 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
             AtelierNotification(
                 id = "preview_notif_1",
                 userId = previewUid,
-                title = "Modalita Provvisoria Attiva",
-                body = "Puoi testare Armadio, Camerino, Stylist Gemini e Notifiche locali. Accedi con Google per attivare la sincronizzazione cloud.",
+                title = "Armadio Locale Attivo",
+                body = "I capi sono salvati localmente sul dispositivo. Acceda con Google per salvare il profilo e gli outfit preferiti.",
                 kind = NotificationKind.ATELIER_NOTE.name,
                 read = false,
                 createdAt = Timestamp.now(),
@@ -143,12 +317,22 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
     )
 
     override fun observeProfile(userId: String): Flow<UserStyleProfile?> = profileFlow
-    override fun observeGarments(userId: String): Flow<List<Garment>> = garmentsFlow
+
+    override fun observeGarments(userId: String): Flow<List<Garment>> =
+        localGarmentDao.observeGarmentsForUser(previewUid)
+            .map { entities -> entities.map { it.toGarment() } }
+
     override fun observeOutfits(userId: String): Flow<List<SavedOutfit>> = outfitsFlow
     override fun observeNotifications(userId: String): Flow<List<AtelierNotification>> = notificationsFlow
+    override fun observeCalendarEntries(userId: String): Flow<List<OutfitCalendarEntry>> =
+        localCalendarDao.observeEntriesForUser(previewUid).map { list -> list.map { it.toModel() } }
 
-    override suspend fun ensureUserProfile(displayName: String, email: String?): Result<Unit> =
-        Result.success(Unit)
+    override suspend fun ensureUserProfile(displayName: String, email: String?): Result<Unit> {
+        if (localGarmentDao.countForUser(previewUid) == 0) {
+            localGarmentDao.insertAll(buildStarterLocalEntities(previewUid))
+        }
+        return Result.success(Unit)
+    }
 
     override suspend fun updateProfileSettings(
         season: ArmocromiaSeason?,
@@ -191,10 +375,10 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
         photoUri: String?,
         styleTags: List<String>
     ): Result<String> {
-        val id = "prev_${UUID.randomUUID().toString().take(8)}"
-        val now = Timestamp.now()
+        val id = "prev_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+        val now = System.currentTimeMillis()
         val normalizedTags = GarmentStyleTag.normalize(styleTags)
-        val garment = Garment(
+        val entity = LocalGarmentEntity(
             id = id,
             userId = previewUid,
             name = name.trim().take(100),
@@ -210,34 +394,27 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
             careGuide = careGuide.trim().take(300),
             editorialNotes = editorialNotes.trim().take(400),
             photoUri = photoUri,
-            styleTags = normalizedTags,
+            styleTagsCsv = normalizedTags.joinToString(","),
             archived = false,
             wearCount = 0,
-            lastWornAt = null,
-            createdAt = now,
-            updatedAt = now
+            lastWornAtMillis = null,
+            createdAtMillis = now,
+            updatedAtMillis = now
         )
-        garmentsFlow.value = listOf(garment) + garmentsFlow.value
+        localGarmentDao.insertGarment(entity)
         return Result.success(id)
     }
 
     override suspend fun recordGarmentWorn(garmentId: String): Result<Unit> {
-        val now = Timestamp.now()
-        garmentsFlow.value = garmentsFlow.value.map { g ->
-            if (g.id == garmentId) {
-                g.copy(wearCount = g.wearCount + 1, lastWornAt = now, updatedAt = now)
-            } else g
-        }
+        localGarmentDao.recordGarmentWorn(garmentId, previewUid, System.currentTimeMillis())
         return Result.success(Unit)
     }
 
     override suspend fun recordOutfitWorn(garmentIds: List<String>, outfitId: String?): Result<Unit> {
+        val nowMillis = System.currentTimeMillis()
         val now = Timestamp.now()
-        val idSet = garmentIds.toSet()
-        garmentsFlow.value = garmentsFlow.value.map { g ->
-            if (g.id in idSet) {
-                g.copy(wearCount = g.wearCount + 1, lastWornAt = now, updatedAt = now)
-            } else g
+        if (garmentIds.isNotEmpty()) {
+            localGarmentDao.recordGarmentsWorn(garmentIds, previewUid, nowMillis)
         }
         if (!outfitId.isNullOrBlank()) {
             outfitsFlow.value = outfitsFlow.value.map { o ->
@@ -252,17 +429,13 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
         photoUri: String,
         styleTags: List<String>?
     ): Result<Unit> {
-        val now = Timestamp.now()
         val safeUri = photoUri.trim().take(500)
-        val normalizedTags = styleTags?.let { GarmentStyleTag.normalize(it) }
-        garmentsFlow.value = garmentsFlow.value.map { g ->
-            if (g.id == garmentId) {
-                g.copy(
-                    photoUri = safeUri,
-                    styleTags = normalizedTags ?: g.styleTags,
-                    updatedAt = now
-                )
-            } else g
+        val now = System.currentTimeMillis()
+        if (styleTags != null) {
+            val csv = GarmentStyleTag.normalize(styleTags).joinToString(",")
+            localGarmentDao.updateGarmentPhotoAndTags(garmentId, previewUid, safeUri, csv, now)
+        } else {
+            localGarmentDao.updateGarmentPhotoOnly(garmentId, previewUid, safeUri, now)
         }
         return Result.success(Unit)
     }
@@ -271,24 +444,25 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
         garmentId: String,
         styleTags: List<String>
     ): Result<Unit> {
-        val now = Timestamp.now()
-        val normalized = GarmentStyleTag.normalize(styleTags)
-        garmentsFlow.value = garmentsFlow.value.map { g ->
-            if (g.id == garmentId) g.copy(styleTags = normalized, updatedAt = now) else g
-        }
+        val csv = GarmentStyleTag.normalize(styleTags).joinToString(",")
+        localGarmentDao.updateGarmentStyleTags(garmentId, previewUid, csv, System.currentTimeMillis())
         return Result.success(Unit)
     }
 
     override suspend fun setGarmentArchived(garmentId: String, archived: Boolean): Result<Unit> {
-        val now = Timestamp.now()
-        garmentsFlow.value = garmentsFlow.value.map { g ->
-            if (g.id == garmentId) g.copy(archived = archived, updatedAt = now) else g
-        }
+        localGarmentDao.setGarmentArchived(garmentId, previewUid, archived, System.currentTimeMillis())
+        return Result.success(Unit)
+    }
+
+    override suspend fun setGarmentInLaundry(garmentId: String, inLaundry: Boolean): Result<Unit> {
+        localGarmentDao.setGarmentInLaundry(garmentId, previewUid, inLaundry, System.currentTimeMillis())
         return Result.success(Unit)
     }
 
     override suspend fun deleteGarment(garmentId: String): Result<Unit> {
-        garmentsFlow.value = garmentsFlow.value.filterNot { it.id == garmentId }
+        val photoUri = localGarmentDao.getPhotoUri(garmentId, previewUid)
+        localGarmentDao.deleteGarment(garmentId, previewUid)
+        GarmentCutoutEngine.deleteCutoutFiles(photoUri)
         return Result.success(Unit)
     }
 
@@ -326,6 +500,42 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
         return Result.success(Unit)
     }
 
+    override suspend fun saveCalendarEntry(
+        dateIso: String,
+        title: String,
+        garmentIds: List<String>,
+        outfitId: String?,
+        isPlanned: Boolean,
+        weatherNote: String
+    ): Result<Unit> {
+        val cleanDate = dateIso.trim().take(16)
+        localCalendarDao.upsertEntry(
+            OutfitCalendarEntryEntity(
+                id = "${previewUid}_$cleanDate",
+                userId = previewUid,
+                dateIso = cleanDate,
+                title = title.trim().ifBlank { "Look Atelier" }.take(100),
+                outfitId = outfitId,
+                garmentIdsCsv = garmentIds.distinct().take(10).joinToString(","),
+                isPlanned = isPlanned,
+                weatherNote = weatherNote.trim().take(120),
+                createdAtMillis = System.currentTimeMillis()
+            )
+        )
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteCalendarEntry(entryId: String): Result<Unit> {
+        localCalendarDao.deleteEntry(entryId, previewUid)
+        return Result.success(Unit)
+    }
+
+    override suspend fun exportLocalBackupZip(context: Context, destinationUri: Uri): Result<BackupSummary> =
+        WardrobeBackupManager.exportBackupZip(context, destinationUri, previewUid, localGarmentDao, localCalendarDao)
+
+    override suspend fun importLocalBackupZip(context: Context, sourceUri: Uri): Result<BackupSummary> =
+        WardrobeBackupManager.importBackupZip(context, sourceUri, previewUid, localGarmentDao, localCalendarDao)
+
     override suspend fun logNotification(
         title: String,
         body: String,
@@ -355,127 +565,7 @@ class LocalPreviewVestiaRepository : VestiaDataSource {
     }
 
     override suspend fun seedStarterCapsule(): Result<Unit> {
-        garmentsFlow.value = buildStarterGarments()
+        localGarmentDao.insertAll(buildStarterLocalEntities(previewUid))
         return Result.success(Unit)
-    }
-
-    private fun buildStarterGarments(): List<Garment> {
-        val now = Timestamp.now()
-        return listOf(
-            Garment(
-                id = "prev_1",
-                userId = previewUid,
-                name = "Cappotto Doppiopetto in Cashmere",
-                category = GarmentCategory.OUTERWEAR.name,
-                subcategory = "Cappotto",
-                fabric = "Cashmere",
-                brand = "Atelier Milano",
-                colorHex = "#1C2430",
-                colorName = "Blu Notte",
-                season = GarmentSeason.AUTUMN_WINTER.name,
-                formality = 8,
-                thermalWeight = 5,
-                careGuide = "Riposo 48h su gruccia sagomata in cedro; spazzolare delicatamente.",
-                editorialNotes = "Spalla costruita morbida, ideale sopra maglieria fine o camicia.",
-                styleTags = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.WINTER.name, GarmentStyleTag.BUSINESS.name),
-                createdAt = now,
-                updatedAt = now
-            ),
-            Garment(
-                id = "prev_2",
-                userId = previewUid,
-                name = "Blazer Sfoderato in Lana Vergine",
-                category = GarmentCategory.OUTERWEAR.name,
-                subcategory = "Blazer",
-                fabric = "Lana Vergine Super 120s",
-                brand = "Sartoria Biella",
-                colorHex = "#4D463F",
-                colorName = "Tortora Scuro",
-                season = GarmentSeason.ALL_SEASON.name,
-                formality = 8,
-                thermalWeight = 3,
-                careGuide = "Riposo 48h e vapore verticale leggero.",
-                editorialNotes = "Revers classico, versatile dal business al serale discreto.",
-                styleTags = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.BUSINESS.name, GarmentStyleTag.SPRING_AUTUMN.name),
-                createdAt = now,
-                updatedAt = now
-            ),
-            Garment(
-                id = "prev_3",
-                userId = previewUid,
-                name = "Camicia in Popeline Doppio Ritorto",
-                category = GarmentCategory.TOP.name,
-                subcategory = "Camicia",
-                fabric = "Popeline Doppio Ritorto",
-                brand = "Camiceria Como",
-                colorHex = "#F5F2EB",
-                colorName = "Avorio Ottico",
-                season = GarmentSeason.ALL_SEASON.name,
-                formality = 7,
-                thermalWeight = 2,
-                careGuide = "Lavaggio delicato a 30 gradi, stiratura a vapore su tessuto umido.",
-                editorialNotes = "Collo italiano morbido con bottoni in madreperla.",
-                styleTags = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.SUMMER.name, GarmentStyleTag.MINIMAL.name),
-                createdAt = now,
-                updatedAt = now
-            ),
-            Garment(
-                id = "prev_4",
-                userId = previewUid,
-                name = "Dolcevita in Seta e Merino",
-                category = GarmentCategory.TOP.name,
-                subcategory = "Maglieria Fine",
-                fabric = "Seta e Lana Merino",
-                brand = "Maglificio Umbro",
-                colorHex = "#B8976C",
-                colorName = "Cammello Champagne",
-                season = GarmentSeason.AUTUMN_WINTER.name,
-                formality = 6,
-                thermalWeight = 4,
-                careGuide = "Riposo 24h piegato in piano; non appendere.",
-                editorialNotes = "Finezza rasata, perfetto sotto capospalla scuri.",
-                styleTags = listOf(GarmentStyleTag.SMART_CASUAL.name, GarmentStyleTag.WINTER.name, GarmentStyleTag.CASUAL.name),
-                createdAt = now,
-                updatedAt = now
-            ),
-            Garment(
-                id = "prev_5",
-                userId = previewUid,
-                name = "Pantalone con Pince in Lana Fredda",
-                category = GarmentCategory.BOTTOM.name,
-                subcategory = "Pantalone Sartoriale",
-                fabric = "Lana Vergine",
-                brand = "Atelier Napoli",
-                colorHex = "#2A2B2E",
-                colorName = "Antracite",
-                season = GarmentSeason.ALL_SEASON.name,
-                formality = 8,
-                thermalWeight = 3,
-                careGuide = "Riposo 48h appeso per la piega con pinze foderate.",
-                editorialNotes = "Vita regolare con caduta dritta e risvolto 4cm.",
-                styleTags = listOf(GarmentStyleTag.FORMAL.name, GarmentStyleTag.BUSINESS.name, GarmentStyleTag.MINIMAL.name),
-                createdAt = now,
-                updatedAt = now
-            ),
-            Garment(
-                id = "prev_6",
-                userId = previewUid,
-                name = "Mocassino in Vitello Scamosciato",
-                category = GarmentCategory.SHOES.name,
-                subcategory = "Mocassino",
-                fabric = "Pelle Vitello Scamosciato",
-                brand = "Calzoleria Marche",
-                colorHex = "#4B3629",
-                colorName = "Testa di Moro",
-                season = GarmentSeason.ALL_SEASON.name,
-                formality = 7,
-                thermalWeight = 2,
-                careGuide = "Tendiscarpe in legno di cedro dopo ogni utilizzo.",
-                editorialNotes = "Suola in cuoio cucita Blake, linea affusolata.",
-                styleTags = listOf(GarmentStyleTag.SMART_CASUAL.name, GarmentStyleTag.CASUAL.name, GarmentStyleTag.SPRING_AUTUMN.name),
-                createdAt = now,
-                updatedAt = now
-            )
-        )
     }
 }

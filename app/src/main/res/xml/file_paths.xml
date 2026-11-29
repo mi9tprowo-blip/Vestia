@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="camera_captures"
+        path="camera_captures/" />
+    <cache-path
+        name="shared_looks"
+        path="shared_looks/" />
+    <files-path
+        name="garment_cutouts"
+        path="cutouts/" />
+</paths>
