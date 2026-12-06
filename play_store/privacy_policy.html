@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vestia — Informativa Privacy / Privacy Policy</title>
+  <style>
+    :root {
+      --ink: #111111;
+      --alabaster: #F8F6F2;
+      --white: #FFFFFF;
+      --bronze: #8A6B42;
+      --gold: #C8AD7E;
+      --hairline: #E5DCCB;
+      --muted: #5C5852;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Georgia, serif;
+      background: var(--alabaster);
+      color: var(--ink);
+      line-height: 1.65;
+    }
+    .container {
+      max-width: 780px;
+      margin: 40px auto;
+      padding: 40px 32px;
+      background: var(--white);
+      border: 1px solid var(--hairline);
+      border-radius: 8px;
+    }
+    .brand {
+      letter-spacing: 0.24em;
+      font-size: 13px;
+      color: var(--bronze);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-weight: 400;
+      font-size: 32px;
+      margin: 0 0 8px 0;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 28px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--hairline);
+    }
+    h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-weight: 500;
+      font-size: 20px;
+      margin-top: 28px;
+      color: var(--ink);
+    }
+    p, li {
+      font-size: 15px;
+      color: #2B2927;
+    }
+    ul { padding-left: 20px; }
+    .callout {
+      background: #FBF8F3;
+      border-left: 3px solid var(--gold);
+      padding: 14px 18px;
+      margin: 20px 0;
+      font-size: 14px;
+    }
+    .footer {
+      margin-top: 36px;
+      padding-top: 18px;
+      border-top: 1px solid var(--hairline);
+      font-size: 13px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <div class="brand">VESTIA · ATELIER DIGITALE PRIVATO</div>
+    <h1>Informativa sulla Privacy (Privacy Policy)</h1>
+    <div class="meta">
+      Applicazione: <strong>Vestia</strong> (<code>com.aistudio.vestia.qrxmzk</code>) &middot;
+      Ultimo aggiornamento: Novembre 2026
+    </div>
+
+    <div class="callout">
+      <strong>Principio Privacy-First:</strong> le fotografie dei tuoi capi e la tua foto figura intera restano
+      salvate esclusivamente sul tuo dispositivo in memoria locale privata (Room SQLite e cartella interna dell'app).
+      Vestia non vende dati personali e non include SDK pubblicitari di terze parti.
+    </div>
+
+    <h2>1. Dati raccolti e finalita del trattamento</h2>
+    <ul>
+      <li><strong>Account Google (Firebase Authentication):</strong> nome visualizzato, indirizzo email e identificativo univoco (UID) forniti tramite Google Sign-In. Utilizzati esclusivamente per autenticare la sessione e proteggere l'accesso ai tuoi dati cloud.</li>
+      <li><strong>Preferenze di stile e combinazioni outfit (Cloud Firestore):</strong> stagione armocromatica, silhouette, modello manichino, citta meteo preferita, combinazioni di outfit salvate (riferimenti testuali ai capi, non foto) e registro notifiche Atelier.</li>
+      <li><strong>Foto dei capi e armadio locale (100% sul dispositivo):</strong> immagini scontornate tramite Google ML Kit on-device, catalogo dei capi, stato lavanderia e calendario degli indossi risiedono nella memoria privata del dispositivo. L'app utilizza l'Android Photo Picker senza richiedere l'accesso all'intera galleria.</li>
+      <li><strong>Funzioni AI on-demand (Firebase AI Logic / Gemini):</strong> solo quando l'utente avvia esplicitamente l'auto-catalogazione fotografica, l'importazione multipla o la chat Personal Stylist AI, l'immagine o il messaggio vengono trasmessi in modo cifrato per generare i tag sartoriali o il consiglio di stile.</li>
+      <li><strong>Meteo locale (Open-Meteo):</strong> viene inviato solo il nome/coordinate della citta selezionata dall'utente per calcolare il Look del Giorno e la Valigia Capsule. Vestia non accede al GPS del dispositivo.</li>
+    </ul>
+
+    <h2>2. Sicurezza dei dati</h2>
+    <p>
+      Tutte le comunicazioni di rete avvengono su canali cifrati HTTPS/TLS. L'accesso a Cloud Firestore e protetto da
+      regole di sicurezza zero-trust per singolo utente autenticato (<code>request.auth.uid == userId</code>) e da
+      Firebase App Check.
+    </p>
+
+    <h2>3. Condivisione con terze parti</h2>
+    <p>
+      Vestia non vende, non affitta e non condivide dati personali con broker o reti pubblicitarie. I fornitori tecnici
+      coinvolti nel funzionamento dell'app sono esclusivamente Google Firebase (Authentication, Firestore, App Check,
+      Firebase AI Logic) e Open-Meteo (previsioni meteo anonime per citta).
+    </p>
+
+    <h2>4. Portabilita, Backup ed Eliminazione Account</h2>
+    <ul>
+      <li><strong>Backup locale (.ZIP):</strong> puoi esportare e ripristinare in qualsiasi momento tutti i capi, le foto scontornate e il calendario dalla sezione <em>Atelier &rarr; Backup &amp; Portabilita</em>.</li>
+      <li><strong>Eliminazione immediata in-app:</strong> puoi eliminare definitivamente il tuo account Google associato a Vestia, tutti i documenti cloud Firestore e tutti i capi/foto salvati sul dispositivo aprendo <em>Atelier &rarr; Privacy &amp; Gestione Account &rarr; Elimina Account e Tutti i Dati</em>.</li>
+      <li><strong>Richiesta via email:</strong> in alternativa puoi richiedere la cancellazione dell'account scrivendo a <a href="mailto:support@vestia-atelier.app">support@vestia-atelier.app</a> (sostituire con la propria email sviluppatore prima della pubblicazione) dall'indirizzo email associato all'account.</li>
+    </ul>
+
+    <h2>5. Diritti dell'utente (GDPR)</h2>
+    <p>
+      In conformita al Regolamento Europeo (UE) 2016/679 (GDPR), l'utente ha diritto di accesso, rettifica, portabilita
+      e cancellazione completa dei propri dati personali in qualsiasi momento.
+    </p>
+
+    <h2>6. Privacy Policy Summary (English)</h2>
+    <p>
+      Vestia stores all wardrobe photos, cutouts, and calendar entries locally on your device. Google Sign-In
+      (name, email, UID) is used solely for authentication and syncing style preferences and saved outfit metadata via
+      Firebase Firestore. On-demand AI styling features send requested images or text securely via Firebase AI Logic.
+      No GPS location is collected and no third-party advertising trackers are used. You can permanently delete your
+      account and all associated local and cloud data directly inside the app under
+      <em>Atelier &rarr; Privacy &amp; Gestione Account &rarr; Elimina Account e Tutti i Dati</em>.
+    </p>
+
+    <div class="footer">
+      Vestia &middot; Nota per lo sviluppatore: prima di pubblicare questa pagina su GitHub Pages o Firebase Hosting,
+      aggiorna l'indirizzo email di contatto nella sezione 4 con la tua email di supporto Play Console.
+    </div>
+  </main>
+</body>
+</html>

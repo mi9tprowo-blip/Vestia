@@ -101,6 +101,7 @@ interface VestiaDataSource {
     suspend fun logNotification(title: String, body: String, kind: NotificationKind): Result<Unit>
     suspend fun markNotificationRead(notificationId: String): Result<Unit>
     suspend fun seedStarterCapsule(): Result<Unit>
+    suspend fun deleteAllUserData(context: Context): Result<Unit>
 }
 
 /**
@@ -566,6 +567,17 @@ class LocalPreviewVestiaRepository(
 
     override suspend fun seedStarterCapsule(): Result<Unit> {
         localGarmentDao.insertAll(buildStarterLocalEntities(previewUid))
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteAllUserData(context: Context): Result<Unit> {
+        val existing = localGarmentDao.getGarmentsForUserOnce(previewUid)
+        existing.forEach { GarmentCutoutEngine.deleteCutoutFiles(it.photoUri) }
+        GarmentCutoutEngine.clearUserBodyPhoto(context)
+        localGarmentDao.deleteAllForUser(previewUid)
+        localCalendarDao.deleteAllForUser(previewUid)
+        outfitsFlow.value = emptyList()
+        notificationsFlow.value = emptyList()
         return Result.success(Unit)
     }
 }

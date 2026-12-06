@@ -244,6 +244,9 @@ interface LocalGarmentDao {
 
     @Query("DELETE FROM local_garments WHERE id = :garmentId AND userId = :userId")
     suspend fun deleteGarment(garmentId: String, userId: String)
+
+    @Query("DELETE FROM local_garments WHERE userId = :userId")
+    suspend fun deleteAllForUser(userId: String)
 }
 
 @Dao
@@ -262,6 +265,9 @@ interface LocalCalendarDao {
 
     @Query("DELETE FROM outfit_calendar_entries WHERE id = :entryId AND userId = :userId")
     suspend fun deleteEntry(entryId: String, userId: String)
+
+    @Query("DELETE FROM outfit_calendar_entries WHERE userId = :userId")
+    suspend fun deleteAllForUser(userId: String)
 }
 
 @Database(

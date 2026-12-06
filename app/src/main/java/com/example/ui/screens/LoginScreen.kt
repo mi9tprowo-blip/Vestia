@@ -22,22 +22,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.firebase.attemptAutoSignIn
 import com.example.firebase.onGoogleSignInClicked
+import com.example.ui.components.PrivacyPolicySheetContent
 import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.ChampagneMist
@@ -70,10 +70,10 @@ import com.example.ui.theme.PaleGoldHairline
 import com.example.ui.theme.TuscanBronze
 import com.example.ui.theme.WarmAlabaster
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
-    onAuthSuccess: () -> Unit,
-    onEnterPreviewMode: () -> Unit
+    onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -82,9 +82,7 @@ fun LoginScreen(
     var isLoading by remember { mutableStateOf(false) }
     var isAutoSigningIn by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var showPreviewCodeBox by remember { mutableStateOf(false) }
-    var previewCode by remember { mutableStateOf("") }
-    var previewCodeError by remember { mutableStateOf<String?>(null) }
+    var showPrivacySheet by remember { mutableStateOf(false) }
 
     // Silent auto sign-in check on startup (separate GetGoogleIdOption request)
     LaunchedEffect(Unit) {
@@ -163,19 +161,19 @@ fun LoginScreen(
                     AtelierFeatureRow(
                         icon = Icons.Outlined.CloudSync,
                         title = "Accesso Google & Armadio sul Dispositivo",
-                        subtitle = "Autenticazione rapida con Google. Tutti i capi e le foto restano salvati localmente sul telefono, anche oltre 100 capi."
+                        subtitle = "Autenticazione protetta con Google. Tutti i capi e le foto restano salvati localmente sul telefono, anche oltre 100 capi."
                     )
                     HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
                     AtelierFeatureRow(
                         icon = Icons.Outlined.NotificationsActive,
-                        title = "Carosello Outfit & Manichino a Strati",
-                        subtitle = "Scorra i capi divisi per categoria e li indossi sul manichino con sovrapposizione realistica."
+                        title = "Camerino 3D & Caroselli per Categoria",
+                        subtitle = "Scorra i capi divisi per categoria e li indossi sul manichino 3D PBR con texture reali e sovrapposizione a strati."
                     )
                     HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
                     AtelierFeatureRow(
                         icon = Icons.Outlined.AutoAwesome,
                         title = "Scontorno ML Kit & Personal Stylist AI",
-                        subtitle = "Scatta o carica una foto per scontornare il capo sul dispositivo e generare abbinamenti armoniosi."
+                        subtitle = "Scatta o importa fino a 12 foto per scontornare i capi sul dispositivo e creare abbinamenti armoniosi."
                     )
                 }
             }
@@ -196,7 +194,7 @@ fun LoginScreen(
                 }
             }
 
-            // Mandatory visible interactive Google Sign-In button
+            // Sole production authentication gate: Google Sign-In via Credential Manager
             Button(
                 onClick = {
                     errorMessage = null
@@ -258,101 +256,22 @@ fun LoginScreen(
                 }
             }
 
-            // Alternative local test access: Modalita Provvisoria (PIN 0000)
-            OutlinedButton(
-                onClick = {
-                    showPreviewCodeBox = !showPreviewCodeBox
-                    previewCodeError = null
-                },
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, TuscanBronze),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("toggle_preview_mode_button")
+            TextButton(
+                onClick = { showPrivacySheet = true },
+                modifier = Modifier.testTag("login_privacy_policy_button")
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.LockOpen,
+                    imageVector = Icons.Outlined.Policy,
                     contentDescription = null,
                     tint = TuscanBronze,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "MODALITA PROVVISORIA (TEST)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ArchitecturalInk
+                    text = "INFORMATIVA PRIVACY & SICUREZZA DATI",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TuscanBronze
                 )
-            }
-
-            if (showPreviewCodeBox) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    color = OpticalWhite,
-                    border = BorderStroke(1.dp, ChampagneGold)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "ACCESSO PROVVISORIO LOCALE",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TuscanBronze
-                        )
-                        Text(
-                            text = "Inserisca il codice 0000 per testare subito Armadio, Camerino, Stylist AI e Notifiche in locale (senza sincronizzazione cloud).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedTextField(
-                            value = previewCode,
-                            onValueChange = { input ->
-                                previewCode = input.filter { it.isDigit() }.take(4)
-                                previewCodeError = null
-                            },
-                            label = { Text("Codice di accesso (0000)") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("preview_code_input")
-                        )
-                        if (previewCodeError != null) {
-                            Text(
-                                text = previewCodeError ?: "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                if (previewCode == "0000") {
-                                    previewCodeError = null
-                                    onEnterPreviewMode()
-                                } else {
-                                    previewCodeError = "Codice non valido. Inserisca 0000 per entrare in Modalita Provvisoria."
-                                }
-                            },
-                            shape = RoundedCornerShape(4.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = TuscanBronze,
-                                contentColor = OpticalWhite
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("confirm_preview_code_button")
-                        ) {
-                            Text(
-                                text = "ACCEDI CON CODICE",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
-                }
             }
 
             Text(
@@ -362,6 +281,17 @@ fun LoginScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 12.dp)
             )
+        }
+    }
+
+    if (showPrivacySheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPrivacySheet = false },
+            sheetState = sheetState,
+            containerColor = OpticalWhite
+        ) {
+            PrivacyPolicySheetContent()
         }
     }
 }

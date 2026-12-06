@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.firebase.deleteFirebaseAccountAndSignOut
 import com.example.firebase.signOutUser
 import com.example.model.MannequinModel
 import com.example.model.NotificationKind
@@ -73,6 +74,7 @@ import com.example.model.UiState
 import com.example.notifications.VestiaNotificationManager
 import com.example.ui.components.OutfitCalendarSheetContent
 import com.example.ui.components.PackingCapsuleSheetContent
+import com.example.ui.components.PrivacyPolicySheetContent
 import com.example.ui.components.WardrobeAnalyticsSheetContent
 import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.AtelierSage
@@ -82,6 +84,7 @@ import com.example.ui.theme.OpticalWhite
 import com.example.ui.theme.PaleGoldHairline
 import com.example.ui.theme.TuscanBronze
 import com.example.viewmodel.VestiaViewModel
+import kotlinx.coroutines.launch
 
 enum class VestiaTab(
     val labelIt: String,
@@ -111,6 +114,7 @@ fun VestiaAppScaffold(
     var showCalendarSheet by remember { mutableStateOf(false) }
     var showPackingSheet by remember { mutableStateOf(false) }
     var showAnalyticsSheet by remember { mutableStateOf(false) }
+    var showPrivacySheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
@@ -123,6 +127,7 @@ fun VestiaAppScaffold(
     val packingCapsule by viewModel.packingCapsule.collectAsStateWithLifecycle()
     val packingLoading by viewModel.packingLoading.collectAsStateWithLifecycle()
     val backupInProgress by viewModel.backupInProgress.collectAsStateWithLifecycle()
+    val accountDeleting by viewModel.accountDeleting.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val dailyLook by viewModel.dailyLook.collectAsStateWithLifecycle()
     val fittingState by viewModel.fittingState.collectAsStateWithLifecycle()
@@ -231,10 +236,10 @@ fun VestiaAppScaffold(
                                             modifier = Modifier
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(if (viewModel.isPreviewMode) ChampagneGold else AtelierSage)
+                                                .background(AtelierSage)
                                         )
                                         Text(
-                                            text = if (viewModel.isPreviewMode) "PROVVISORIA" else "GOOGLE • LOCALE",
+                                            text = "GOOGLE • LOCALE",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = TuscanBronze
                                         )
@@ -496,17 +501,33 @@ fun VestiaAppScaffold(
                             },
                             onMarkNotificationRead = { viewModel.markNotificationRead(it) },
                             backupInProgress = backupInProgress,
+                            accountDeleting = accountDeleting,
                             onExportBackupZip = { uri -> viewModel.exportWardrobeBackup(context, uri) },
                             onImportBackupZip = { uri -> viewModel.importWardrobeBackup(context, uri) },
+                            onOpenPrivacyPolicy = { showPrivacySheet = true },
+                            onDeleteAccount = {
+                                viewModel.deleteAccountAndAllData(
+                                    context = context,
+                                    onDataCleared = {
+                                        deleteFirebaseAccountAndSignOut(
+                                            credentialManager = credentialManager,
+                                            scope = scope,
+                                            onDeleted = {},
+                                            onError = { msg ->
+                                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                                            }
+                                        )
+                                    },
+                                    onError = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
+                                )
+                            },
                             onSignOut = {
-                                if (viewModel.isPreviewMode) {
-                                    onExitPreviewMode()
-                                } else {
-                                    signOutUser(
-                                        credentialManager = credentialManager,
-                                        scope = scope
-                                    )
-                                }
+                                signOutUser(
+                                    credentialManager = credentialManager,
+                                    scope = scope
+                                )
                             }
                         )
                     }
@@ -622,6 +643,17 @@ fun VestiaAppScaffold(
                     currentTab = VestiaTab.FITTING
                 }
             )
+        }
+    }
+
+    if (showPrivacySheet) {
+        val privacySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPrivacySheet = false },
+            sheetState = privacySheetState,
+            containerColor = OpticalWhite
+        ) {
+            PrivacyPolicySheetContent()
         }
     }
 }

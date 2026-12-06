@@ -196,6 +196,9 @@ class VestiaViewModel(
     private val _visionError = MutableStateFlow<String?>(null)
     val visionError: StateFlow<String?> = _visionError.asStateFlow()
 
+    private val _accountDeleting = MutableStateFlow(false)
+    val accountDeleting: StateFlow<Boolean> = _accountDeleting.asStateFlow()
+
     private var lastLoadedCity: String? = null
     private var initialMannequinDressed: Boolean = false
     private val generatedOutfitHistory = mutableSetOf<String>()
@@ -1135,6 +1138,31 @@ class VestiaViewModel(
                     }
             } finally {
                 _backupInProgress.value = false
+            }
+        }
+    }
+
+    fun deleteAccountAndAllData(
+        context: Context,
+        onDataCleared: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (_accountDeleting.value) return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _accountDeleting.value = true
+            try {
+                repository.deleteAllUserData(appContext)
+                    .onSuccess {
+                        onDataCleared()
+                    }
+                    .onFailure { err ->
+                        val msg = err.localizedMessage ?: "Impossibile eliminare i dati dell'account."
+                        _statusMessage.value = msg
+                        onError(msg)
+                    }
+            } finally {
+                _accountDeleting.value = false
             }
         }
     }

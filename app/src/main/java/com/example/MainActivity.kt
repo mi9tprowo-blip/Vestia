@@ -7,16 +7,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.GeminiStylistRepository
-import com.example.data.LocalPreviewVestiaRepository
 import com.example.data.VestiaRepository
 import com.example.data.WeatherService
 import com.example.data.local.LocalWardrobeDatabase
@@ -56,7 +52,6 @@ private fun VestiaRootApp() {
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(
         initialValue = auth.currentUser
     )
-    var isPreviewMode by rememberSaveable { mutableStateOf(false) }
 
     val user = currentUser
 
@@ -65,7 +60,7 @@ private fun VestiaRootApp() {
         val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Ospite Atelier"
         val email = user.email
 
-        // Authenticated Google session: garments stored 100% locally in Room SQLite;
+        // Authenticated Google session: garments & calendar stored 100% locally in Room SQLite;
         // account identity, style profile & saved outfits synced via Firebase.
         key(uid) {
             val viewModel: VestiaViewModel = viewModel(
@@ -97,41 +92,7 @@ private fun VestiaRootApp() {
                 userEmail = email
             )
         }
-    } else if (isPreviewMode) {
-        // Local test session ("Modalita Provvisoria", PIN 0000) backed by persistent local Room SQLite
-        key("preview_local_session") {
-            val viewModel: VestiaViewModel = viewModel(
-                key = "preview_local_session",
-                factory = viewModelFactory {
-                    initializer {
-                        val app = checkNotNull(this[APPLICATION_KEY]) {
-                            "APPLICATION_KEY missing from CreationExtras"
-                        }
-                        val localDb = LocalWardrobeDatabase.getInstance(app)
-                        VestiaViewModel(
-                            repository = LocalPreviewVestiaRepository(localDb.localGarmentDao(), localDb.localCalendarDao()),
-                            stylistRepository = GeminiStylistRepository(),
-                            weatherService = WeatherService(),
-                            currentUserId = "preview_local_atelier",
-                            initialDisplayName = "Ospite Provvisorio",
-                            initialEmail = null,
-                            isPreviewMode = true
-                        )
-                    }
-                }
-            )
-
-            VestiaAppScaffold(
-                viewModel = viewModel,
-                userDisplayName = "Ospite Provvisorio",
-                userEmail = null,
-                onExitPreviewMode = { isPreviewMode = false }
-            )
-        }
     } else {
-        LoginScreen(
-            onAuthSuccess = { isPreviewMode = false },
-            onEnterPreviewMode = { isPreviewMode = true }
-        )
+        LoginScreen(onAuthSuccess = {})
     }
 }

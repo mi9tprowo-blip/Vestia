@@ -605,6 +605,46 @@ class VestiaRepository(
         }
     }
 
+    override suspend fun deleteAllUserData(context: Context): Result<Unit> {
+        var path = "users/unauthenticated"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid"
+
+            // 1. Delete all local garment cutout files + user body photo + Room SQLite rows
+            val localGarments = localGarmentDao.getGarmentsForUserOnce(uid)
+            localGarments.forEach { entity ->
+                GarmentCutoutEngine.deleteCutoutFiles(entity.photoUri)
+            }
+            GarmentCutoutEngine.clearUserBodyPhoto(context)
+            localGarmentDao.deleteAllForUser(uid)
+            localCalendarDao.deleteAllForUser(uid)
+
+            // 2. Delete all Firestore subcollections owned by the user (outfits, notifications, legacy garments)
+            val subcollections = listOf("outfits", "notifications", "garments")
+            for (sub in subcollections) {
+                val snap = userDoc(uid).collection(sub).get().await()
+                if (!snap.isEmpty) {
+                    val chunks = snap.documents.chunked(400)
+                    for (chunk in chunks) {
+                        val batch = db.batch()
+                        chunk.forEach { doc -> batch.delete(doc.reference) }
+                        batch.commit().await()
+                    }
+                }
+            }
+
+            // 3. Delete root user style profile document
+            userDoc(uid).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     private fun normalizeHex(raw: String): String {
         val cleaned = raw.trim().removePrefix("#").uppercase()
         val isValid = cleaned.length == 6 && cleaned.all { it in '0'..'9' || it in 'A'..'F' }

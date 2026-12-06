@@ -16,6 +16,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -168,6 +169,44 @@ fun signOutUser(
             } finally {
                 Firebase.auth.signOut()
                 onSignOutComplete()
+            }
+        }
+    }
+}
+
+/**
+ * Permanently deletes the current Firebase Auth account and clears CredentialManager state.
+ * Required by Google Play Account Deletion Policy for apps with user authentication.
+ */
+fun deleteFirebaseAccountAndSignOut(
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onDeleted: () -> Unit,
+    onError: (String) -> Unit
+) {
+    scope.launch {
+        withContext(NonCancellable) {
+            val user = Firebase.auth.currentUser
+            if (user == null) {
+                onDeleted()
+                return@withContext
+            }
+            try {
+                user.delete().await()
+                try {
+                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                } catch (e: Exception) {
+                    Log.w(AUTH_TAG, "Failed to clear credential state after delete: ${e.message}")
+                }
+                Firebase.auth.signOut()
+                onDeleted()
+            } catch (_: FirebaseAuthRecentLoginRequiredException) {
+                onError(
+                    "Per sicurezza, disconnetta e rieffettui l'accesso con Google prima di eliminare definitivamente l'account."
+                )
+            } catch (e: Exception) {
+                Log.e(AUTH_TAG, "Failed to delete Firebase Auth account", e)
+                onError(e.localizedMessage ?: "Impossibile eliminare l'account Firebase.")
             }
         }
     }

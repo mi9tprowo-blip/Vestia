@@ -32,8 +32,11 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Policy
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,8 +99,11 @@ fun AtelierSettingsScreen(
     onSendTestNotification: (title: String, body: String) -> Unit,
     onMarkNotificationRead: (String) -> Unit,
     backupInProgress: Boolean,
+    accountDeleting: Boolean,
     onExportBackupZip: (Uri) -> Unit,
     onImportBackupZip: (Uri) -> Unit,
+    onOpenPrivacyPolicy: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -106,6 +113,7 @@ fun AtelierSettingsScreen(
     var hasNotifPermission by remember {
         mutableStateOf(VestiaNotificationManager.hasNotificationPermission(context))
     }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -187,11 +195,8 @@ fun AtelierSettingsScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(6.dp),
-                        color = if (isPreviewMode) ChampagneMist else AtelierSage.copy(alpha = 0.08f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isPreviewMode) ChampagneGold else AtelierSage.copy(alpha = 0.3f)
-                        )
+                        color = AtelierSage.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, AtelierSage.copy(alpha = 0.3f))
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
@@ -200,16 +205,12 @@ fun AtelierSettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.CloudDone,
-                                contentDescription = if (isPreviewMode) "Modalita Provvisoria" else "Cloud sincronizzato",
-                                tint = if (isPreviewMode) TuscanBronze else AtelierSage,
+                                contentDescription = "Account Google sincronizzato",
+                                tint = AtelierSage,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (isPreviewMode) {
-                                    "Modalita Provvisoria attiva (codice 0000). I capi sono salvati localmente sul dispositivo. Acceda con Google per associare il suo account."
-                                } else {
-                                    "Account Google connesso. I capi e le foto sono salvati localmente sul dispositivo (Room SQLite) per gestire rapidamente oltre 100 vestiti."
-                                },
+                                text = "Account Google connesso. I capi e le foto sono salvati localmente sul dispositivo (Room SQLite) per gestire rapidamente oltre 100 vestiti.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ArchitecturalInk
                             )
@@ -233,7 +234,7 @@ fun AtelierSettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isPreviewMode) "ESCI DA MODALITA PROVVISORIA" else "DISCONNETTI ACCOUNT GOOGLE",
+                            text = "DISCONNETTI ACCOUNT GOOGLE",
                             style = MaterialTheme.typography.labelMedium,
                             color = ArchitecturalInk
                         )
@@ -698,5 +699,133 @@ fun AtelierSettingsScreen(
                 }
             }
         }
+
+        // Privacy Policy & Account Deletion Card (Mandatory for Google Play compliance)
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("privacy_and_account_card"),
+                shape = RoundedCornerShape(8.dp),
+                color = OpticalWhite,
+                border = BorderStroke(1.dp, PaleGoldHairline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "PRIVACY & GESTIONE ACCOUNT",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TuscanBronze
+                    )
+                    Text(
+                        text = "Consulti l'informativa completa sul trattamento dei dati oppure richieda l'eliminazione immediata e definitiva del suo account, dei capi locali e dei dati cloud.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = onOpenPrivacyPolicy,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, PaleGoldHairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_privacy_policy_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Policy,
+                            contentDescription = null,
+                            tint = TuscanBronze,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "INFORMATIVA PRIVACY & SICUREZZA",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ArchitecturalInk
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showDeleteAccountDialog = true },
+                        enabled = !accountDeleting,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("delete_account_button")
+                    ) {
+                        if (accountDeleting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = MaterialTheme.colorScheme.error,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "ELIMINAZIONE IN CORSO...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteForever,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "ELIMINA ACCOUNT E TUTTI I DATI",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            containerColor = OpticalWhite,
+            title = {
+                Text(
+                    text = "Eliminare definitivamente l'account?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = ArchitecturalInk
+                )
+            },
+            text = {
+                Text(
+                    text = "Questa azione rimuovera in modo irreversibile il suo profilo Google da Vestia, gli outfit salvati su Firestore, tutte le foto scontornate e l'intero armadio locale sul dispositivo. Consigliamo di esportare prima un backup .ZIP se desidera conservare i suoi capi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        onDeleteAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = OpticalWhite
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_account_button")
+                ) {
+                    Text("ELIMINA TUTTO")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                    Text("ANNULLA", color = TuscanBronze)
+                }
+            }
+        )
     }
 }
