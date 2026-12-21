@@ -17,6 +17,7 @@ import com.google.android.filament.EntityManager
 import com.google.android.filament.Filament
 import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
+import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
@@ -32,12 +33,14 @@ import com.google.android.filament.gltfio.FilamentAsset
 import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 private const val FILAMENT_TAG = "FilamentMannequin"
+private const val CONVERGE_EPS = 0.02f
+private const val ZOOM_EPS = 0.001f
 
 data class Garment3DLayerInput(
     val category: GarmentCategory,
@@ -51,24 +54,30 @@ data class Mannequin3DSceneInput(
     val layers: Map<GarmentCategory, Garment3DLayerInput> = emptyMap()
 )
 
+private data class BoundTexture(
+    val key: String,
+    val texture: Texture
+)
+
 /**
  * Real-time Google Filament PBR 3D Mannequin renderer integrated with Jetpack Compose via TextureView.
- *
- * Features:
- * - Procedural glTF 2.0 (.glb) mannequin & layered garment geometry loaded through `gltfio` + `UbershaderProvider`
- * - Dynamic runtime texture mapping of saved garment photos onto Filament PBR `MaterialInstance`s (`baseColorMap`)
- * - Warm Milanese atelier studio lighting (3-band SH IndirectLight + 3 directional lights + Filmic tone mapping)
- * - Smooth damped 360-degree turntable rotation, vertical pitch tilt, and pinch zoom
+ * Renders on-demand when camera/turntable/scene changes to avoid idle GPU/battery drain, and guards
+ * native initialization and texture destruction lifecycle safely.
  */
-class FilamentMannequinController {
+class FilamentMannequinController(
+    private val onInitFailure: ((Throwable) -> Unit)? = null
+) {
 
     companion object {
-        private val nativeInitialized = AtomicBoolean(false)
+        @Volatile
+        private var nativeInitialized = false
 
+        @Synchronized
         fun ensureInitialized() {
-            if (nativeInitialized.compareAndSet(false, true)) {
+            if (!nativeInitialized) {
                 Filament.init()
                 Gltfio.init()
+                nativeInitialized = true
             }
         }
     }
@@ -90,8 +99,10 @@ class FilamentMannequinController {
     private var assetLoader: AssetLoader? = null
     private var resourceLoader: ResourceLoader? = null
     private var currentAsset: FilamentAsset? = null
+    private var cachedMaterialsByName: Map<String, MaterialInstance> = emptyMap()
     private var defaultWhiteTexture: Texture? = null
-    private val dynamicTextures = mutableMapOf<GarmentCategory, Pair<Bitmap, Texture>>()
+    // Keyed by photo/bitmap token instead of holding strong Bitmap references across LruCache evictions
+    private val dynamicTextures = mutableMapOf<GarmentCategory, BoundTexture>()
 
     private val fabricSampler = TextureSampler(
         TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
@@ -101,12 +112,17 @@ class FilamentMannequinController {
         anisotropy = 4.0f
     }
 
+    private val flatWhiteSampler = TextureSampler(
+        TextureSampler.MinFilter.LINEAR,
+        TextureSampler.MagFilter.LINEAR,
+        TextureSampler.WrapMode.REPEAT
+    )
+
     private var currentGeometrySignature: String? = null
     private var latestSceneInput: Mannequin3DSceneInput = Mannequin3DSceneInput()
     private var viewportWidth = 1
     private var viewportHeight = 1
 
-    // Smoothly damped turntable & camera orbit state
     private var targetYaw = 18f
     private var currentYaw = 18f
     private var targetPitch = 5f
@@ -115,60 +131,84 @@ class FilamentMannequinController {
     private var currentZoom = 1.0f
 
     var autoRotate: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                if (value) requestRender()
+            }
+        }
 
     private var isResumed = false
     private var isDestroyed = false
+    private var isRenderScheduled = false
+    private var needsRender = true
     private var lastFrameNanos = 0L
 
     private val rootTransform = FloatArray(16)
 
-    private val choreographer = Choreographer.getInstance()
+    private var choreographer: Choreographer? = null
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
+            isRenderScheduled = false
             if (isDestroyed || !isResumed) return
-            choreographer.postFrameCallback(this)
-            renderFrame(frameTimeNanos)
+            val keepAnimating = renderFrame(frameTimeNanos)
+            if (keepAnimating || autoRotate || needsRender) {
+                scheduleNextFrame()
+            } else {
+                lastFrameNanos = 0L
+            }
         }
     }
 
-    fun attachTo(textureView: TextureView) {
-        if (isDestroyed) return
-        ensureInitialized()
+    fun attachTo(textureView: TextureView): Boolean {
+        if (isDestroyed) return false
+        return try {
+            ensureInitialized()
+            if (engine == null) {
+                initializeEngine()
+            }
 
-        if (engine == null) {
-            initializeEngine()
-        }
+            val helper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK).apply {
+                renderCallback = object : UiHelper.RendererCallback {
+                    override fun onNativeWindowChanged(surface: Surface) {
+                        val eng = engine ?: return
+                        swapChain?.let { old ->
+                            eng.destroySwapChain(old)
+                            eng.flushAndWait()
+                            swapChain = null
+                        }
+                        swapChain = eng.createSwapChain(surface)
+                        requestRender()
+                    }
 
-        val helper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK).apply {
-            renderCallback = object : UiHelper.RendererCallback {
-                override fun onNativeWindowChanged(surface: Surface) {
-                    val eng = engine ?: return
-                    swapChain?.let { eng.destroySwapChain(it) }
-                    swapChain = eng.createSwapChain(surface)
-                }
+                    override fun onDetachedFromSurface() {
+                        val eng = engine ?: return
+                        swapChain?.let {
+                            eng.destroySwapChain(it)
+                            eng.flushAndWait()
+                            swapChain = null
+                        }
+                    }
 
-                override fun onDetachedFromSurface() {
-                    val eng = engine ?: return
-                    swapChain?.let {
-                        eng.destroySwapChain(it)
-                        eng.flushAndWait()
-                        swapChain = null
+                    override fun onResized(width: Int, height: Int) {
+                        viewportWidth = width.coerceAtLeast(1)
+                        viewportHeight = height.coerceAtLeast(1)
+                        view?.viewport = Viewport(0, 0, viewportWidth, viewportHeight)
+                        updateCameraProjection()
+                        requestRender()
                     }
                 }
-
-                override fun onResized(width: Int, height: Int) {
-                    viewportWidth = width.coerceAtLeast(1)
-                    viewportHeight = height.coerceAtLeast(1)
-                    view?.viewport = Viewport(0, 0, viewportWidth, viewportHeight)
-                    updateCameraProjection()
-                }
+                attachTo(textureView)
             }
-            attachTo(textureView)
+            uiHelper = helper
+            syncSceneNow(latestSceneInput)
+            requestRender()
+            true
+        } catch (t: Throwable) {
+            Log.e(FILAMENT_TAG, "Unable to initialize Filament 3D engine; falling back to 2D view", t)
+            onInitFailure?.invoke(t)
+            false
         }
-        uiHelper = helper
-
-        // Apply latest scene input immediately once engine is ready
-        syncSceneNow(latestSceneInput)
     }
 
     private fun initializeEngine() {
@@ -181,7 +221,6 @@ class FilamentMannequinController {
         val cam = eng.createCamera(camEntity)
         cam.setExposure(16.0f, 1.0f / 125.0f, 100.0f)
 
-        // Filmic tone mapping for rich couture shadows & crisp alabaster studio highlights
         val grading = ColorGrading.Builder()
             .toneMapping(ColorGrading.ToneMapping.FILMIC)
             .build(eng)
@@ -198,15 +237,11 @@ class FilamentMannequinController {
             .build(eng)
         scn.skybox = sky
 
-        // 3-band Spherical Harmonics warm bright gallery IBL (zero external .ktx file needed)
         val studioSh = floatArrayOf(
-            // Band 0 (DC ambient)
             0.84f, 0.81f, 0.77f,
-            // Band 1 (Y, Z, X gradients)
             0.20f, 0.19f, 0.17f,
             0.16f, 0.15f, 0.14f,
             0.06f, 0.05f, 0.04f,
-            // Band 2 (subtle sculpted bounce)
             0.02f, 0.02f, 0.02f,
             0.03f, 0.03f, 0.02f,
             0.05f, 0.05f, 0.04f,
@@ -219,34 +254,14 @@ class FilamentMannequinController {
             .build(eng)
         scn.indirectLight = ibl
 
-        // Three-point Couture Studio Lighting (Key, Fill, Champagne Rim)
-        addDirectionalLight(
-            eng = eng,
-            scn = scn,
-            r = 1.00f, g = 0.98f, b = 0.94f,
-            intensity = 70_000f,
-            dx = -0.45f, dy = -0.55f, dz = -0.70f
-        )
-        addDirectionalLight(
-            eng = eng,
-            scn = scn,
-            r = 0.92f, g = 0.95f, b = 1.00f,
-            intensity = 34_000f,
-            dx = 0.65f, dy = -0.25f, dz = -0.72f
-        )
-        addDirectionalLight(
-            eng = eng,
-            scn = scn,
-            r = 1.00f, g = 0.94f, b = 0.84f,
-            intensity = 42_000f,
-            dx = 0.18f, dy = -0.35f, dz = 0.92f
-        )
+        addDirectionalLight(eng, scn, 1.00f, 0.98f, 0.94f, 70_000f, -0.45f, -0.55f, -0.70f)
+        addDirectionalLight(eng, scn, 0.92f, 0.95f, 1.00f, 34_000f, 0.65f, -0.25f, -0.72f)
+        addDirectionalLight(eng, scn, 1.00f, 0.94f, 0.84f, 42_000f, 0.18f, -0.35f, 0.92f)
 
         val provider = UbershaderProvider(eng)
         val aLoader = AssetLoader(eng, provider, EntityManager.get())
         val rLoader = ResourceLoader(eng)
 
-        // Default 2x2 opaque white texture used when a garment only has a color swatch (no photo yet)
         val whiteBmp = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.WHITE)
         }
@@ -297,34 +312,53 @@ class FilamentMannequinController {
         latestSceneInput = input
         if (engine != null && !isDestroyed) {
             syncSceneNow(input)
+            requestRender()
         }
     }
 
     fun addRotationDelta(deltaYaw: Float, deltaPitch: Float) {
         targetYaw = (targetYaw + deltaYaw) % 360f
         targetPitch = (targetPitch + deltaPitch).coerceIn(-20f, 24f)
+        requestRender()
     }
 
     fun applyZoomFactor(factor: Float) {
         targetZoom = (targetZoom * factor).coerceIn(0.76f, 1.55f)
+        requestRender()
     }
 
     fun resetCamera() {
         targetYaw = 18f
         targetPitch = 5f
         targetZoom = 1.0f
+        requestRender()
+    }
+
+    fun requestRender() {
+        needsRender = true
+        if (isResumed && !isDestroyed) {
+            scheduleNextFrame()
+        }
+    }
+
+    private fun scheduleNextFrame() {
+        if (isRenderScheduled || isDestroyed || !isResumed) return
+        val ch = choreographer ?: Choreographer.getInstance().also { choreographer = it }
+        isRenderScheduled = true
+        ch.postFrameCallback(frameCallback)
     }
 
     fun resume() {
         if (isDestroyed || isResumed) return
         isResumed = true
         lastFrameNanos = 0L
-        choreographer.postFrameCallback(frameCallback)
+        requestRender()
     }
 
     fun pause() {
         isResumed = false
-        choreographer.removeFrameCallback(frameCallback)
+        isRenderScheduled = false
+        choreographer?.removeFrameCallback(frameCallback)
     }
 
     fun destroy() {
@@ -336,14 +370,20 @@ class FilamentMannequinController {
         uiHelper = null
 
         val eng = engine ?: return
+        try {
+            eng.flushAndWait()
+        } catch (_: Throwable) {
+            // Best-effort flush before teardown
+        }
 
         currentAsset?.let { asset ->
             scene?.removeEntities(asset.entities)
             assetLoader?.destroyAsset(asset)
         }
         currentAsset = null
+        cachedMaterialsByName = emptyMap()
 
-        dynamicTextures.values.forEach { (_, tex) -> eng.destroyTexture(tex) }
+        dynamicTextures.values.forEach { bound -> eng.destroyTexture(bound.texture) }
         dynamicTextures.clear()
 
         defaultWhiteTexture?.let { eng.destroyTexture(it) }
@@ -401,14 +441,20 @@ class FilamentMannequinController {
         val geomSig = computeGeometrySignature(input)
         if (geomSig != currentGeometrySignature || currentAsset == null) {
             try {
-                // Remove & destroy previous Filament asset cleanly
+                // Rebind white texture before destroying asset/textures to avoid dangling references
+                val whiteTex = defaultWhiteTexture
+                if (whiteTex != null && cachedMaterialsByName.isNotEmpty()) {
+                    cachedMaterialsByName.values.forEach { mat ->
+                        mat.setParameter("baseColorMap", whiteTex, flatWhiteSampler)
+                    }
+                }
                 currentAsset?.let { oldAsset ->
                     scn.removeEntities(oldAsset.entities)
                     aLoader.destroyAsset(oldAsset)
                 }
                 currentAsset = null
+                cachedMaterialsByName = emptyMap()
 
-                // Pack procedural mannequin + active garment meshes into in-memory GLB
                 val garmentMap = input.layers.mapValues { it.value.garment }
                 val glbBuffer = RuntimeGlbBuilder.buildMannequinGlb(
                     model = input.mannequinModel,
@@ -422,6 +468,7 @@ class FilamentMannequinController {
                     newAsset.releaseSourceData()
                     scn.addEntities(newAsset.entities)
                     currentAsset = newAsset
+                    cachedMaterialsByName = newAsset.instance.materialInstances.associateBy { it.name }
                     currentGeometrySignature = geomSig
                 } else {
                     Log.w(FILAMENT_TAG, "AssetLoader returned null for runtime mannequin GLB")
@@ -432,25 +479,24 @@ class FilamentMannequinController {
             }
         }
 
-        // Dynamically map saved garment textures & PBR materials onto the active Filament meshes
         applyGarmentMaterials(eng, input)
     }
 
     private fun applyGarmentMaterials(eng: Engine, input: Mannequin3DSceneInput) {
-        val asset = currentAsset ?: return
+        if (currentAsset == null) return
         val whiteTex = defaultWhiteTexture ?: return
 
-        val materialsByName = asset.instance.materialInstances.associateBy { it.name }
-
-        // Destroy textures for categories that are no longer active
+        // Destroy stale textures safely after unbinding any removed categories
         val staleCategories = dynamicTextures.keys.filter { !input.layers.containsKey(it) }
         staleCategories.forEach { cat ->
-            dynamicTextures.remove(cat)?.second?.let { eng.destroyTexture(it) }
+            val matName = RuntimeGlbBuilder.materialNameFor(cat)
+            cachedMaterialsByName[matName]?.setParameter("baseColorMap", whiteTex, flatWhiteSampler)
+            dynamicTextures.remove(cat)?.texture?.let { eng.destroyTexture(it) }
         }
 
         input.layers.forEach { (category, layerInput) ->
             val matName = RuntimeGlbBuilder.materialNameFor(category)
-            val matInstance = materialsByName[matName] ?: return@forEach
+            val matInstance = cachedMaterialsByName[matName] ?: return@forEach
 
             val (roughness, metallic) = RuntimeGlbBuilder.fabricPbrParams(layerInput.garment, category)
             matInstance.setParameter("roughnessFactor", roughness)
@@ -458,31 +504,40 @@ class FilamentMannequinController {
 
             val bitmap = layerInput.textureBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
             if (bitmap != null) {
+                val texKey = "${layerInput.garment.id}:${layerInput.garment.photoUri}:${System.identityHashCode(bitmap)}"
                 val existing = dynamicTextures[category]
-                val filamentTexture = if (existing != null && existing.first === bitmap) {
-                    existing.second
+                if (existing != null && existing.key == texKey) {
+                    matInstance.setParameter("baseColorMap", existing.texture, fabricSampler)
+                    matInstance.setParameter("baseColorFactor", 1.0f, 1.0f, 1.0f, 1.0f)
                 } else {
-                    existing?.second?.let { eng.destroyTexture(it) }
+                    // Create & bind new texture BEFORE destroying previous handle (prevents dangling references)
                     val newTex = createTextureFromBitmap(eng, bitmap)
                     if (newTex != null) {
-                        dynamicTextures[category] = bitmap to newTex
+                        matInstance.setParameter("baseColorMap", newTex, fabricSampler)
+                        matInstance.setParameter("baseColorFactor", 1.0f, 1.0f, 1.0f, 1.0f)
+                        val old = dynamicTextures.put(category, BoundTexture(texKey, newTex))
+                        old?.texture?.let { eng.destroyTexture(it) }
+                    } else {
+                        bindSolidColor(eng, category, matInstance, whiteTex, layerInput.garment.colorHex)
                     }
-                    newTex
-                }
-
-                if (filamentTexture != null) {
-                    matInstance.setParameter("baseColorMap", filamentTexture, fabricSampler)
-                    // Neutral white multiplier so the real photo texture colors shine through faithfully
-                    matInstance.setParameter("baseColorFactor", 1.0f, 1.0f, 1.0f, 1.0f)
                 }
             } else {
-                // No photo yet: bind clean 2x2 white map and tint with physically accurate linear garment color
-                dynamicTextures.remove(category)?.second?.let { eng.destroyTexture(it) }
-                val linearRgb = RuntimeGlbBuilder.hexToLinearRgb(layerInput.garment.colorHex)
-                matInstance.setParameter("baseColorMap", whiteTex, fabricSampler)
-                matInstance.setParameter("baseColorFactor", linearRgb[0], linearRgb[1], linearRgb[2], 1.0f)
+                bindSolidColor(eng, category, matInstance, whiteTex, layerInput.garment.colorHex)
             }
         }
+    }
+
+    private fun bindSolidColor(
+        eng: Engine,
+        category: GarmentCategory,
+        matInstance: MaterialInstance,
+        whiteTex: Texture,
+        colorHex: String
+    ) {
+        val linearRgb = RuntimeGlbBuilder.hexToLinearRgb(colorHex)
+        matInstance.setParameter("baseColorMap", whiteTex, flatWhiteSampler)
+        matInstance.setParameter("baseColorFactor", linearRgb[0], linearRgb[1], linearRgb[2], 1.0f)
+        dynamicTextures.remove(category)?.texture?.let { eng.destroyTexture(it) }
     }
 
     private fun createTextureFromBitmap(eng: Engine, bitmap: Bitmap): Texture? {
@@ -546,16 +601,20 @@ class FilamentMannequinController {
         cam.setProjection(36.0, aspect, 0.1, 20.0, Camera.Fov.VERTICAL)
     }
 
-    private fun renderFrame(frameTimeNanos: Long) {
-        val eng = engine ?: return
-        val rend = renderer ?: return
-        val vw = view ?: return
-        val cam = camera ?: return
-        val sc = swapChain ?: return
-        val helper = uiHelper ?: return
+    /**
+     * Returns true if another frame is needed to continue smoothing camera or turntable motion.
+     */
+    private fun renderFrame(frameTimeNanos: Long): Boolean {
+        val eng = engine ?: return false
+        val rend = renderer ?: return false
+        val vw = view ?: return false
+        val cam = camera ?: return false
+        val sc = swapChain ?: return false
+        val helper = uiHelper ?: return false
 
-        if (!helper.isReadyToRender) return
+        if (!helper.isReadyToRender) return false
 
+        needsRender = false
         val dtSec = if (lastFrameNanos == 0L) {
             1f / 60f
         } else {
@@ -567,13 +626,15 @@ class FilamentMannequinController {
             targetYaw = (targetYaw + dtSec * 28f) % 360f
         }
 
-        // Smooth critically-damped interpolation for silky turntable & camera feel
-        val lerp = (dtSec * 12f).coerceIn(0.08f, 0.35f)
-        currentYaw += shortestAngleDelta(currentYaw, targetYaw) * lerp
-        currentPitch += (targetPitch - currentPitch) * lerp
-        currentZoom += (targetZoom - currentZoom) * lerp
+        val yawDiff = shortestAngleDelta(currentYaw, targetYaw)
+        val pitchDiff = targetPitch - currentPitch
+        val zoomDiff = targetZoom - currentZoom
 
-        // Rotate the mannequin turntable around Y so studio key & rim lights glide across fabrics
+        val lerp = (dtSec * 12f).coerceIn(0.08f, 0.35f)
+        currentYaw = if (abs(yawDiff) < CONVERGE_EPS) targetYaw else currentYaw + yawDiff * lerp
+        currentPitch = if (abs(pitchDiff) < CONVERGE_EPS) targetPitch else currentPitch + pitchDiff * lerp
+        currentZoom = if (abs(zoomDiff) < ZOOM_EPS) targetZoom else currentZoom + zoomDiff * lerp
+
         currentAsset?.let { asset ->
             val tm = eng.transformManager
             val rootInstance = tm.getInstance(asset.root)
@@ -584,7 +645,6 @@ class FilamentMannequinController {
             }
         }
 
-        // Position camera smoothly on pitch arc & zoom distance
         val distance = (3.28 / currentZoom.toDouble())
         val pitchRad = currentPitch.toDouble() * PI / 180.0
         val centerY = -0.02
@@ -600,6 +660,11 @@ class FilamentMannequinController {
             rend.render(vw)
             rend.endFrame()
         }
+
+        val stillMoving = abs(shortestAngleDelta(currentYaw, targetYaw)) >= CONVERGE_EPS ||
+            abs(targetPitch - currentPitch) >= CONVERGE_EPS ||
+            abs(targetZoom - currentZoom) >= ZOOM_EPS
+        return autoRotate || stillMoving
     }
 
     private fun shortestAngleDelta(fromDeg: Float, toDeg: Float): Float {

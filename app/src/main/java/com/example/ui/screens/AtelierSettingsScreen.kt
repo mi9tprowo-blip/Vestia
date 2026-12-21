@@ -107,13 +107,25 @@ fun AtelierSettingsScreen(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val profile = (profileState as? UiState.Success)?.data
     val notifications = (notificationsState as? UiState.Success)?.data ?: emptyList()
 
     var hasNotifPermission by remember {
         mutableStateOf(VestiaNotificationManager.hasNotificationPermission(context))
     }
-    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showAllNotifications by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                hasNotifPermission = VestiaNotificationManager.hasNotificationPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -210,9 +222,13 @@ fun AtelierSettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Account Google connesso. I capi e le foto sono salvati localmente sul dispositivo (Room SQLite) per gestire rapidamente oltre 100 vestiti.",
+                                text = if (isPreviewMode) {
+                                    "Modalità locale attiva. I capi e le foto restano salvati in privato su questo dispositivo."
+                                } else {
+                                    "Account Google connesso. I capi e le foto restano salvati privatamente sul dispositivo per prestazioni istantanee."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ArchitecturalInk
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -409,7 +425,7 @@ fun AtelierSettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Promemoria Look del Giorno", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Notifica giornaliera alle %02d:00 per $currentCity".format(dailyHour),
+                                text = "Notifica giornaliera alle ${String.format(java.util.Locale.ITALY, "%02d:00", dailyHour)} per $currentCity",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -632,63 +648,89 @@ fun AtelierSettingsScreen(
         // Cloud Notification History
         item {
             Text(
-                text = "REGISTRO NOTIFICHE CLOUD (${notifications.size})",
+                text = "REGISTRO NOTIFICHE (${notifications.size})",
                 style = MaterialTheme.typography.labelMedium,
-                color = TuscanBronze
+                color = MaterialTheme.colorScheme.secondary
             )
         }
 
-        if (notifications.isEmpty()) {
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(6.dp),
-                    color = OpticalWhite,
-                    border = BorderStroke(1.dp, PaleGoldHairline)
-                ) {
+        when {
+            notificationsState is UiState.Loading -> {
+                item(key = "notif_loading") {
                     Text(
-                        text = "Nessuna notifica registrata. Invii una notifica di prova o registri un capo indossato.",
+                        text = "Caricamento registro notifiche...",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
             }
-        } else {
-            items(notifications.take(12), key = { it.id }) { notif ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { if (!notif.read) onMarkNotificationRead(notif.id) },
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (notif.read) OpticalWhite else ChampagneMist,
-                    border = BorderStroke(1.dp, if (notif.read) PaleGoldHairline else ChampagneGold)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+            notificationsState is UiState.Error -> {
+                item(key = "notif_error") {
+                    Text(
+                        text = "Impossibile caricare lo storico notifiche: ${notificationsState.message}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+            }
+            notifications.isEmpty() -> {
+                item(key = "notif_empty") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Text(
+                            text = "Nessuna notifica registrata. Invii una notifica di prova o registri un capo indossato.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+            else -> {
+                val visibleNotifications = if (showAllNotifications) notifications else notifications.take(12)
+                items(visibleNotifications, key = { it.id }) { notif ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { if (!notif.read) onMarkNotificationRead(notif.id) },
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (notif.read) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (notif.read) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.tertiary
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = NotificationKind.fromRaw(notif.kind).labelIt.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TuscanBronze
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = NotificationKind.fromRaw(notif.kind).labelIt.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
                             if (!notif.read) {
                                 Text(
                                     text = "NUOVA",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ArchitecturalInk
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
                         Text(
                             text = notif.title,
                             style = MaterialTheme.typography.titleMedium,
-                            color = ArchitecturalInk
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = notif.body,
@@ -698,6 +740,25 @@ fun AtelierSettingsScreen(
                     }
                 }
             }
+            if (notifications.size > 12) {
+                item(key = "notif_toggle_all") {
+                    TextButton(
+                        onClick = { showAllNotifications = !showAllNotifications },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (showAllNotifications) {
+                                "MOSTRA MENO"
+                            } else {
+                                "MOSTRA TUTTE (${notifications.size})"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+            }
+        }
         }
 
         // Privacy Policy & Account Deletion Card (Mandatory for Google Play compliance)

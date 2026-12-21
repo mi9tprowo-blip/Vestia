@@ -3,13 +3,17 @@ package com.example.ui.mannequin3d
 import android.graphics.Bitmap
 import android.view.TextureView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
@@ -27,30 +31,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.domain.ColorHarmonyEngine
 import com.example.model.Garment
 import com.example.model.GarmentCategory
 import com.example.model.MannequinModel
-import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.AtelierSage
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.OpticalWhite
-import com.example.ui.theme.PaleGoldHairline
-import com.example.ui.theme.TuscanBronze
 
 /**
- * Interactive 360-degree 3D Couture Mannequin viewport powered by Google Filament PBR.
- *
- * Renders the sculpted 3D mannequin and layered garments inside Jetpack Compose via `TextureView`
- * + `UiHelper`, and dynamically extracts and maps saved garment photo textures onto Filament PBR
- * `MaterialInstance`s at runtime.
+ * Interactive 360-degree 3D Couture Mannequin viewport powered by Google Filament PBR,
+ * with graceful fallback if OpenGL/Filament cannot initialize on a given device.
  */
 @Composable
 fun Mannequin3DViewport(
@@ -62,11 +61,15 @@ fun Mannequin3DViewport(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val controller = remember { FilamentMannequinController() }
+    var initFailed by remember { mutableStateOf(false) }
+    val controller = remember {
+        FilamentMannequinController(onInitFailure = { initFailed = true })
+    }
     var autoRotate by remember { mutableStateOf(false) }
     var extractedTextures by remember { mutableStateOf<Map<GarmentCategory, Bitmap>>(emptyMap()) }
 
-    // Extract seamless 256x256 fabric texture swatches off the main thread whenever garments/photos change
+    val colorScheme = MaterialTheme.colorScheme
+
     val photoSignature = remember(layers) {
         layers.entries
             .sortedBy { it.key.ordinal }
@@ -86,8 +89,8 @@ fun Mannequin3DViewport(
         extractedTextures = nextTextures
     }
 
-    // Push updated 3D scene & dynamic fabric textures to Filament PBR materials
     LaunchedEffect(mannequinModel, layers, openCoatFront, extractedTextures) {
+        if (initFailed) return@LaunchedEffect
         val layerInputs = layers.mapValues { (cat, garment) ->
             Garment3DLayerInput(
                 category = cat,
@@ -111,12 +114,10 @@ fun Mannequin3DViewport(
     LaunchedEffect(resetCameraSignal) {
         if (resetCameraSignal > 0) {
             autoRotate = false
-            controller.autoRotate = false
             controller.resetCamera()
         }
     }
 
-    // Sync Filament Choreographer loop and native resources cleanly with Compose & Activity lifecycle
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -133,6 +134,15 @@ fun Mannequin3DViewport(
             lifecycleOwner.lifecycle.removeObserver(observer)
             controller.destroy()
         }
+    }
+
+    if (initFailed) {
+        Mannequin3DFallbackCard(
+            mannequinModel = mannequinModel,
+            layers = layers,
+            modifier = modifier
+        )
+        return
     }
 
     val realTextureCount = extractedTextures.size
@@ -160,12 +170,13 @@ fun Mannequin3DViewport(
             factory = { ctx ->
                 TextureView(ctx).apply {
                     isOpaque = true
-                    controller.attachTo(this)
+                    if (!controller.attachTo(this)) {
+                        initFailed = true
+                    }
                 }
             }
         )
 
-        // Subtle top-left Filament PBR studio badge + live photo texture count
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -175,8 +186,8 @@ fun Mannequin3DViewport(
         ) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = OpticalWhite.copy(alpha = 0.90f),
-                border = BorderStroke(0.8.dp, PaleGoldHairline)
+                color = colorScheme.surface.copy(alpha = 0.90f),
+                border = BorderStroke(0.8.dp, colorScheme.outline)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
@@ -186,13 +197,13 @@ fun Mannequin3DViewport(
                     Icon(
                         imageVector = Icons.Outlined.ViewInAr,
                         contentDescription = null,
-                        tint = TuscanBronze,
+                        tint = colorScheme.secondary,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = "FILAMENT 3D • PBR",
+                        text = "ATELIER 3D",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ArchitecturalInk
+                        color = colorScheme.onSurface
                     )
                 }
             }
@@ -200,11 +211,11 @@ fun Mannequin3DViewport(
             if (realTextureCount > 0) {
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = OpticalWhite.copy(alpha = 0.90f),
+                    color = colorScheme.surface.copy(alpha = 0.90f),
                     border = BorderStroke(0.8.dp, AtelierSage.copy(alpha = 0.45f))
                 ) {
                     Text(
-                        text = "$realTextureCount TEXTURE FOTO",
+                        text = "$realTextureCount TESSUTI FOTO",
                         style = MaterialTheme.typography.labelSmall,
                         color = AtelierSage,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
@@ -213,33 +224,89 @@ fun Mannequin3DViewport(
             }
         }
 
-        // Bottom-right Auto-Turntable 360° button
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = if (autoRotate) ArchitecturalInk else OpticalWhite.copy(alpha = 0.92f),
-            border = BorderStroke(0.9.dp, if (autoRotate) ArchitecturalInk else PaleGoldHairline),
+            color = if (autoRotate) colorScheme.primary else colorScheme.surface.copy(alpha = 0.92f),
+            border = BorderStroke(0.9.dp, if (autoRotate) colorScheme.primary else colorScheme.outline),
             onClick = { autoRotate = !autoRotate },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(10.dp)
+                .defaultMinSize(minHeight = 40.dp)
                 .testTag("toggle_3d_turntable_button")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Autorenew,
                     contentDescription = "Rotazione automatica 360 gradi",
-                    tint = if (autoRotate) ChampagneGold else TuscanBronze,
-                    modifier = Modifier.size(14.dp)
+                    tint = if (autoRotate) colorScheme.tertiary else colorScheme.secondary,
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = if (autoRotate) "STOP 360°" else "GIRA 360°",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (autoRotate) OpticalWhite else ArchitecturalInk
+                    color = if (autoRotate) colorScheme.onPrimary else colorScheme.onSurface
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Mannequin3DFallbackCard(
+    mannequinModel: MannequinModel,
+    layers: Map<GarmentCategory, Garment>,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.ViewInAr,
+                contentDescription = null,
+                tint = colorScheme.secondary,
+                modifier = Modifier.size(32.dp)
+            )
+            Text(
+                text = "Anteprima Palette ${mannequinModel.labelIt}",
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.onSurface,
+                modifier = Modifier.padding(top = 10.dp)
+            )
+            Text(
+                text = "Il motore 3D non è disponibile su questo dispositivo. Può comunque comporre l'outfit in Flat-Lay o Crea Outfit.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp, bottom = 14.dp)
+            )
+            if (layers.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    layers.values.forEach { garment ->
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(ColorHarmonyEngine.parseHexColor(garment.colorHex))
+                        )
+                    }
+                }
             }
         }
     }

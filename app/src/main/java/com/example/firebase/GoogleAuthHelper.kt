@@ -46,6 +46,19 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun resolveWebClientId(context: Context): String? {
+    return try {
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+        if (resId != 0) context.getString(resId).takeIf { it.isNotBlank() } else null
+    } catch (_: Exception) {
+        null
+    }
+}
+
 /**
  * Silent Auto-Sign-In on startup using a single GetGoogleIdOption per request.
  */
@@ -60,9 +73,8 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveWebClientId(context)
+    if (clientId == null) {
         onUnauthenticated()
         return
     }
@@ -94,7 +106,8 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(AUTH_TAG, "Silent auto sign-in skipped: ${e.javaClass.simpleName}")
             onUnauthenticated()
         }
     }
@@ -111,9 +124,8 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveWebClientId(context)
+    if (clientId == null) {
         onAuthError("Configurazione Google Sign-In mancante: default_web_client_id non trovato.")
         return
     }
@@ -175,6 +187,58 @@ fun signOutUser(
 }
 
 /**
+ * Ensures the user has a fresh Google re-authentication credential BEFORE permanently
+ * erasing local Room data, cutouts, and Firestore documents.
+ */
+fun reauthenticateWithGoogle(
+    context: Context,
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val user = Firebase.auth.currentUser
+    if (user == null) {
+        onSuccess()
+        return
+    }
+    val clientId = resolveWebClientId(context)
+    if (clientId == null) {
+        onError("Configurazione Google Sign-In mancante.")
+        return
+    }
+    val activity = context.findActivity()
+    if (activity == null) {
+        onError("Impossibile verificare l'identità in questo contesto.")
+        return
+    }
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(signInOption)
+        .build()
+
+    scope.launch {
+        try {
+            val credential = credentialManager.getCredential(activity, request).credential
+            if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                user.reauthenticate(GoogleAuthProvider.getCredential(idToken, null)).await()
+                onSuccess()
+            } else {
+                onError("Tipo di credenziale Google non riconosciuto.")
+            }
+        } catch (_: GetCredentialCancellationException) {
+            onError("Verifica Google annullata. Nessun dato è stato eliminato.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AUTH_TAG, "Google re-authentication failed", e)
+            onError(e.localizedMessage ?: "Verifica dell'account non riuscita. Nessun dato è stato eliminato.")
+        }
+    }
+}
+
+/**
  * Permanently deletes the current Firebase Auth account and clears CredentialManager state.
  * Required by Google Play Account Deletion Policy for apps with user authentication.
  */
@@ -202,11 +266,11 @@ fun deleteFirebaseAccountAndSignOut(
                 onDeleted()
             } catch (_: FirebaseAuthRecentLoginRequiredException) {
                 onError(
-                    "Per sicurezza, disconnetta e rieffettui l'accesso con Google prima di eliminare definitivamente l'account."
+                    "Per sicurezza, rieffettui l'accesso con Google prima di eliminare definitivamente l'account."
                 )
             } catch (e: Exception) {
                 Log.e(AUTH_TAG, "Failed to delete Firebase Auth account", e)
-                onError(e.localizedMessage ?: "Impossibile eliminare l'account Firebase.")
+                onError(e.localizedMessage ?: "Impossibile eliminare l'account.")
             }
         }
     }

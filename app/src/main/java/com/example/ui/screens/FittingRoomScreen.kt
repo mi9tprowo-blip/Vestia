@@ -130,73 +130,80 @@ fun FittingRoomScreen(
     val allGarments = (garmentsState as? UiState.Success)?.data ?: emptyList()
     val garmentsById = remember(allGarments) { allGarments.associateBy { it.id } }
     val savedOutfits = (outfitsState as? UiState.Success)?.data ?: emptyList()
+    val currentFittingLayers by androidx.compose.runtime.rememberUpdatedState(fittingState.selectedLayers)
 
-    var showSaveDialog by remember { mutableStateOf(false) }
-    var pendingPhotoTargetGarment by remember { mutableStateOf<Garment?>(null) }
-    var pendingNewCategoryForPhoto by remember { mutableStateOf<GarmentCategory?>(null) }
-    var pendingCameraCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var showSaveDialog by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var pendingPhotoTargetGarmentId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingNewCategoryForPhotoName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraCaptureUriString by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var isProcessingCutout by remember { mutableStateOf(false) }
+    var photoErrorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Restore persisted user full-body photo once when opening Fitting Room
     LaunchedEffect(Unit) {
         if (fittingState.userBodyPhotoUri == null) {
-            val saved = GarmentCutoutEngine.getSavedUserBodyPhotoUri(context)
+            val saved = GarmentCutoutEngine.getSavedUserBodyPhotoUriAsync(context)
             if (saved != null) {
                 onUserBodyPhotoChanged(saved)
             }
         }
     }
 
-    // Zero-permission Photo Picker for user full-body photo (Play Policy compliant)
     val userBodyPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val bitmap = loadBitmapFromUri(context, uri)
+                photoErrorMessage = null
+                val bitmap = com.example.ui.util.loadBitmapFromUriAsync(context, uri, maxSide = 1280)
                 if (bitmap != null) {
                     val savedUri = GarmentCutoutEngine.saveUserBodyPhoto(context, bitmap)
                     onUserBodyPhotoChanged(savedUri.toString())
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                } else {
+                    photoErrorMessage = "Impossibile caricare la foto selezionata."
                 }
             }
         }
     }
 
-    // Replace/attach ML Kit cutout photo for an existing garment
     val garmentCutoutPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        val target = pendingPhotoTargetGarment
-        pendingPhotoTargetGarment = null
+        val targetId = pendingPhotoTargetGarmentId
+        pendingPhotoTargetGarmentId = null
+        val target = targetId?.let { garmentsById[it] }
         if (uri != null && target != null) {
             scope.launch {
                 isProcessingCutout = true
-                val bitmap = loadBitmapFromUri(context, uri)
+                photoErrorMessage = null
+                val bitmap = com.example.ui.util.loadBitmapFromUriAsync(context, uri)
                 if (bitmap != null) {
                     val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
                     val finalUri = result.cutoutUri.toString()
                     onUpdateGarmentPhoto(target.id, finalUri, bitmap, result.statusNote)
                     val targetCat = GarmentCategory.fromRaw(target.category)
-                    if (fittingState.selectedLayers[targetCat]?.id != target.id) {
+                    if (currentFittingLayers[targetCat]?.id != target.id) {
                         onToggleLayer(target.copy(photoUri = finalUri))
                     }
                     onSelectStageLayer(targetCat)
+                } else {
+                    photoErrorMessage = "Impossibile leggere la foto del capo."
                 }
                 isProcessingCutout = false
             }
         }
     }
 
-    // Quick-add a brand new garment directly into a category carousel from Gallery
     val carouselGalleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        val targetCategory = pendingNewCategoryForPhoto
-        pendingNewCategoryForPhoto = null
+        val targetCategory = pendingNewCategoryForPhotoName?.let { GarmentCategory.fromRaw(it) }
+        pendingNewCategoryForPhotoName = null
         if (uri != null && targetCategory != null) {
             scope.launch {
                 isProcessingCutout = true
-                val bitmap = loadBitmapFromUri(context, uri)
+                photoErrorMessage = null
+                val bitmap = com.example.ui.util.loadBitmapFromUriAsync(context, uri)
                 if (bitmap != null) {
                     val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
                     onQuickAddPhotoToCarousel(
@@ -205,24 +212,26 @@ fun FittingRoomScreen(
                         bitmap,
                         result.statusNote
                     )
+                } else {
+                    photoErrorMessage = "Impossibile leggere la foto selezionata."
                 }
                 isProcessingCutout = false
             }
         }
     }
 
-    // Quick-add a brand new garment directly into a category carousel using System Camera (zero runtime permission)
     val carouselCameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val targetCategory = pendingNewCategoryForPhoto
-        val captureUri = pendingCameraCaptureUri
-        pendingNewCategoryForPhoto = null
-        pendingCameraCaptureUri = null
+        val targetCategory = pendingNewCategoryForPhotoName?.let { GarmentCategory.fromRaw(it) }
+        val captureUri = pendingCameraCaptureUriString?.let { Uri.parse(it) }
+        pendingNewCategoryForPhotoName = null
+        pendingCameraCaptureUriString = null
         if (success && captureUri != null && targetCategory != null) {
             scope.launch {
                 isProcessingCutout = true
-                val bitmap = loadBitmapFromUri(context, captureUri)
+                photoErrorMessage = null
+                val bitmap = com.example.ui.util.loadBitmapFromUriAsync(context, captureUri)
                 if (bitmap != null) {
                     val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
                     onQuickAddPhotoToCarousel(
@@ -231,6 +240,8 @@ fun FittingRoomScreen(
                         bitmap,
                         result.statusNote
                     )
+                } else {
+                    photoErrorMessage = "Impossibile leggere lo scatto fotografico."
                 }
                 isProcessingCutout = false
             }
@@ -238,21 +249,25 @@ fun FittingRoomScreen(
     }
 
     val launchCutoutForGarment: (Garment) -> Unit = { garment ->
-        pendingPhotoTargetGarment = garment
+        pendingPhotoTargetGarmentId = garment.id
         garmentCutoutPicker.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
     }
 
     val launchCameraForCategory: (GarmentCategory) -> Unit = { category ->
-        val uri = GarmentCutoutEngine.createCameraCaptureUri(context)
-        pendingNewCategoryForPhoto = category
-        pendingCameraCaptureUri = uri
-        carouselCameraLauncher.launch(uri)
+        try {
+            val uri = GarmentCutoutEngine.createCameraCaptureUri(context)
+            pendingNewCategoryForPhotoName = category.name
+            pendingCameraCaptureUriString = uri.toString()
+            carouselCameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            photoErrorMessage = "Impossibile avviare la fotocamera su questo dispositivo."
+        }
     }
 
     val launchGalleryForCategory: (GarmentCategory) -> Unit = { category ->
-        pendingNewCategoryForPhoto = category
+        pendingNewCategoryForPhotoName = category.name
         carouselGalleryPicker.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
@@ -263,6 +278,23 @@ fun FittingRoomScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (photoErrorMessage != null) {
+            item(key = "fitting_photo_error") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                ) {
+                    Text(
+                        text = photoErrorMessage!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        }
         // Mode Switcher
         item {
             Row(

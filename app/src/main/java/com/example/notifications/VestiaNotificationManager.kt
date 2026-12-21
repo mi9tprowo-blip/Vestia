@@ -29,6 +29,11 @@ object VestiaNotificationManager {
     const val EXTRA_NOTIFICATION_ID = "extra_vestia_notif_id"
 
     private const val DAILY_LOOK_REQUEST_CODE = 4101
+    private const val PREFS_NAME = "vestia_notification_prefs"
+    private const val KEY_DAILY_ENABLED = "daily_enabled"
+    private const val KEY_DAILY_HOUR = "daily_hour"
+    private const val KEY_DAILY_MINUTE = "daily_minute"
+    private const val KEY_DAILY_CITY = "daily_city"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -63,13 +68,17 @@ object VestiaNotificationManager {
         }
     }
 
+    fun isValidChannel(channelId: String?): Boolean =
+        channelId == CHANNEL_DAILY_LOOK || channelId == CHANNEL_ATELIER_CARE
+
     fun showNotificationNow(
         context: Context,
         channelId: String,
         title: String,
         body: String,
-        notificationId: Int = (System.currentTimeMillis() % 100000).toInt()
+        notificationId: Int = ((System.currentTimeMillis() and 0x7FFFFFFF).toInt())
     ): Boolean {
+        val safeChannel = if (isValidChannel(channelId)) channelId else CHANNEL_DAILY_LOOK
         ensureChannels(context)
         if (!hasNotificationPermission(context)) return false
 
@@ -83,8 +92,8 @@ object VestiaNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+        val notification = NotificationCompat.Builder(context, safeChannel)
+            .setSmallIcon(R.drawable.ic_stat_vestia)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -104,13 +113,27 @@ object VestiaNotificationManager {
         minute: Int,
         city: String
     ) {
+        val safeHour = hour.coerceIn(0, 23)
+        val safeMinute = minute.coerceIn(0, 59)
+        val safeCity = city.trim().ifBlank { "Milano" }
+
+        // Persist schedule so BOOT_COMPLETED / app updates can reschedule reliably
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DAILY_ENABLED, enabled)
+            .putInt(KEY_DAILY_HOUR, safeHour)
+            .putInt(KEY_DAILY_MINUTE, safeMinute)
+            .putString(KEY_DAILY_CITY, safeCity)
+            .apply()
+
         ensureChannels(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, VestiaNotificationReceiver::class.java).apply {
             putExtra(EXTRA_TITLE, "Vestia — Look del Giorno")
             putExtra(
                 EXTRA_BODY,
-                "Il tuo abbinamento sartoriale per $city e pronto nell'atelier digitale."
+                "Il Suo abbinamento sartoriale per $safeCity è pronto nell'atelier digitale."
             )
             putExtra(EXTRA_CHANNEL, CHANNEL_DAILY_LOOK)
             putExtra(EXTRA_NOTIFICATION_ID, DAILY_LOOK_REQUEST_CODE)
@@ -126,9 +149,10 @@ object VestiaNotificationManager {
         if (!enabled) return
 
         val triggerCalendar = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
-            set(Calendar.MINUTE, minute.coerceIn(0, 59))
+            set(Calendar.HOUR_OF_DAY, safeHour)
+            set(Calendar.MINUTE, safeMinute)
             set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) {
                 add(Calendar.DAY_OF_YEAR, 1)
             }
@@ -143,6 +167,21 @@ object VestiaNotificationManager {
         )
     }
 
+    fun restoreDailyLookReminder(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_DAILY_ENABLED)) return
+        val enabled = prefs.getBoolean(KEY_DAILY_ENABLED, false)
+        val hour = prefs.getInt(KEY_DAILY_HOUR, 8)
+        val minute = prefs.getInt(KEY_DAILY_MINUTE, 0)
+        val city = prefs.getString(KEY_DAILY_CITY, "Milano") ?: "Milano"
+        scheduleDailyLookReminder(context, enabled, hour, minute, city)
+    }
+
+    fun fiberRestRequestCode(garmentId: String): Int {
+        val positiveHash = garmentId.hashCode() and 0x7FFFFFFF
+        return 5000 + (positiveHash % 500_000)
+    }
+
     fun scheduleFiberRestAlert(
         context: Context,
         garment: Garment,
@@ -154,12 +193,12 @@ object VestiaNotificationManager {
 
         ensureChannels(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val requestCode = 5000 + (garment.id.hashCode() and 0x0FFF)
+        val requestCode = fiberRestRequestCode(garment.id)
         val intent = Intent(context, VestiaNotificationReceiver::class.java).apply {
             putExtra(EXTRA_TITLE, "Atelier Care — Capo Pronto")
             putExtra(
                 EXTRA_BODY,
-                "${garment.name} (${garment.fabric}) ha completato il riposo di ${restHours}h ed e pronto per essere indossato."
+                "${garment.name} (${garment.fabric}) ha completato il riposo di ${restHours}h ed è pronto per essere indossato."
             )
             putExtra(EXTRA_CHANNEL, CHANNEL_ATELIER_CARE)
             putExtra(EXTRA_NOTIFICATION_ID, requestCode)
@@ -176,5 +215,19 @@ object VestiaNotificationManager {
             pendingIntent
         )
         return restHours
+    }
+
+    fun cancelFiberRestAlert(context: Context, garmentId: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val requestCode = fiberRestRequestCode(garmentId)
+        val intent = Intent(context, VestiaNotificationReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        alarmManager.cancel(pendingIntent)
+        pendingIntent.cancel()
     }
 }

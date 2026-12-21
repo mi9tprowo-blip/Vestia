@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,9 +43,12 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.LocalLaundryService
 import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Button
@@ -60,6 +64,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -67,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +91,8 @@ import coil.compose.AsyncImage
 import com.example.domain.AtelierCareEngine
 import com.example.domain.ColorHarmonyEngine
 import com.example.domain.GarmentCutoutEngine
+import com.example.ui.components.VestiaConfirmDeleteDialog
+import com.example.ui.util.loadBitmapFromUriAsync
 import kotlinx.coroutines.launch
 import com.example.model.BatchImportProgress
 import com.example.model.DailyLookRecommendation
@@ -132,6 +140,7 @@ fun WardrobeScreen(
     onOpenDailyLookInFitting: () -> Unit,
     onToggleArchive: (Garment) -> Unit,
     onDeleteGarment: (Garment) -> Unit,
+    onEditGarment: (Garment) -> Unit = {},
     onAddGarmentToFitting: (Garment) -> Unit,
     onUpdateGarmentPhoto: (garmentId: String, photoUri: String, bitmap: Bitmap?, statusNote: String) -> Unit,
     onUpdateGarmentTags: (garmentId: String, styleTags: List<String>) -> Unit,
@@ -146,13 +155,28 @@ fun WardrobeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedFilter by remember { mutableStateOf(WardrobeFilter.ALL) }
-    var selectedStyleTag by remember { mutableStateOf<GarmentStyleTag?>(null) }
+    var selectedFilter by rememberSaveable { mutableStateOf(WardrobeFilter.ALL) }
+    var selectedStyleTag by rememberSaveable { mutableStateOf<GarmentStyleTag?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var inspectedGarment by remember { mutableStateOf<Garment?>(null) }
     var erasingGarment by remember { mutableStateOf<Garment?>(null) }
+    var pendingDeleteGarment by remember { mutableStateOf<Garment?>(null) }
     var cutoutProcessing by remember { mutableStateOf(false) }
+    var photoDecodeError by remember { mutableStateOf<String?>(null) }
 
-    // Zero-permission Android Photo Picker for Batch Multi-Photo Import (up to 12 items)
+    pendingDeleteGarment?.let { target ->
+        VestiaConfirmDeleteDialog(
+            title = "Eliminare questo capo?",
+            message = "\"${target.name}\" e la relativa foto locale verranno rimossi definitivamente.",
+            onConfirm = {
+                onDeleteGarment(target)
+                pendingDeleteGarment = null
+                inspectedGarment = null
+            },
+            onDismiss = { pendingDeleteGarment = null }
+        )
+    }
+
     val batchPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 12)
     ) { uris ->
@@ -168,12 +192,15 @@ fun WardrobeScreen(
         if (uri != null) {
             scope.launch {
                 cutoutProcessing = true
-                val bitmap = loadBitmapFromUri(context, uri)
+                photoDecodeError = null
+                val bitmap = loadBitmapFromUriAsync(context, uri)
                 if (bitmap != null) {
                     val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
                     val finalUri = result.cutoutUri.toString()
                     onUpdateGarmentPhoto(target.id, finalUri, bitmap, result.statusNote)
                     inspectedGarment = target.copy(photoUri = finalUri)
+                } else {
+                    photoDecodeError = "Impossibile leggere la foto selezionata."
                 }
                 cutoutProcessing = false
             }
@@ -187,9 +214,9 @@ fun WardrobeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CircularProgressIndicator(color = TuscanBronze, strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.secondary, strokeWidth = 2.dp)
                     Text(
-                        text = "SINCRONIZZAZIONE GUARDAROBA...",
+                        text = "CARICAMENTO GUARDAROBA...",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -214,7 +241,7 @@ fun WardrobeScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Errore Sincronizzazione Cloud",
+                            text = "Errore Caricamento Armadio",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -230,10 +257,14 @@ fun WardrobeScreen(
 
         is UiState.Success -> {
             val allGarments = garmentsState.data
-            val restingCount = allGarments.count { !it.archived && !it.inLaundry && AtelierCareEngine.isResting(it) }
-            val laundryCount = allGarments.count { !it.archived && it.inLaundry }
+            val restingCount = remember(allGarments) {
+                allGarments.count { !it.archived && !it.inLaundry && AtelierCareEngine.isResting(it) }
+            }
+            val laundryCount = remember(allGarments) {
+                allGarments.count { !it.archived && it.inLaundry }
+            }
 
-            val filteredGarments = remember(allGarments, selectedFilter, selectedStyleTag) {
+            val filteredGarments = remember(allGarments, selectedFilter, selectedStyleTag, searchQuery) {
                 val byPrimary = when (selectedFilter) {
                     WardrobeFilter.ALL -> allGarments.filter { !it.archived }
                     WardrobeFilter.ARCHIVE -> allGarments.filter { it.archived }
@@ -248,11 +279,24 @@ fun WardrobeScreen(
                     WardrobeFilter.ACCESSORIES -> allGarments.filter { !it.archived && it.category == GarmentCategory.ACCESSORIES.name }
                 }
                 val activeTag = selectedStyleTag
-                if (activeTag == null) {
+                val byTag = if (activeTag == null) {
                     byPrimary
                 } else {
                     byPrimary.filter { g ->
                         g.styleTags.any { GarmentStyleTag.fromRaw(it) == activeTag }
+                    }
+                }
+                val q = searchQuery.trim()
+                if (q.isEmpty()) {
+                    byTag
+                } else {
+                    byTag.filter { g ->
+                        g.name.contains(q, ignoreCase = true) ||
+                            g.brand.contains(q, ignoreCase = true) ||
+                            g.fabric.contains(q, ignoreCase = true) ||
+                            g.colorName.contains(q, ignoreCase = true) ||
+                            g.subcategory.contains(q, ignoreCase = true) ||
+                            g.styleTags.any { GarmentStyleTag.displayLabel(it).contains(q, ignoreCase = true) }
                     }
                 }
             }
@@ -297,6 +341,58 @@ fun WardrobeScreen(
                 if (batchImportProgress != null) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         BatchImportProgressCard(progress = batchImportProgress)
+                    }
+                }
+
+                if (photoDecodeError != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "wardrobe_photo_error") {
+                        Text(
+                            text = photoDecodeError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                // Live Search Bar for 100+ item wardrobes
+                if (allGarments.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "wardrobe_search_bar") {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    "Cerca per nome, brand, tessuto, colore...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Search,
+                                    contentDescription = "Cerca nel guardaroba",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Cancella ricerca",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wardrobe_search_input")
+                        )
                     }
                 }
 
@@ -473,9 +569,12 @@ fun WardrobeScreen(
                     onToggleArchive(liveGarment)
                     inspectedGarment = null
                 },
-                onDelete = {
-                    onDeleteGarment(liveGarment)
+                onEdit = {
                     inspectedGarment = null
+                    onEditGarment(liveGarment)
+                },
+                onDelete = {
+                    pendingDeleteGarment = liveGarment
                 }
             )
         }
@@ -525,16 +624,21 @@ private fun DailyLookEditorialCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = "LOOK DEL GIORNO",
                         style = MaterialTheme.typography.labelMedium,
-                        color = TuscanBronze
+                        color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
                         text = dailyLook?.title ?: "Atelier in Attesa",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = ArchitecturalInk
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Row(
@@ -544,23 +648,23 @@ private fun DailyLookEditorialCard(
                     Icon(
                         imageVector = Icons.Outlined.WbSunny,
                         contentDescription = "Meteo",
-                        tint = TuscanBronze,
+                        tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "${weather.city} ${weather.temperatureC.toInt()} C",
+                        text = "${weather.city} ${kotlin.math.round(weather.temperatureC).toInt()}°C",
                         style = MaterialTheme.typography.titleSmall,
-                        color = ArchitecturalInk
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     IconButton(
                         onClick = onRefreshWeather,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
                             contentDescription = "Aggiorna meteo",
-                            tint = TuscanBronze,
-                            modifier = Modifier.size(16.dp)
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -876,12 +980,12 @@ private fun EmptyWardrobeCard(
                 modifier = Modifier.size(36.dp)
             )
             Text(
-                text = "Il Suo Armadio e Pronto",
+                text = "Il Suo Armadio è Pronto",
                 style = MaterialTheme.typography.headlineMedium,
-                color = ArchitecturalInk
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Cataloghi il suo primo capo con l'auto-riconoscimento fotografico Gemini Vision oppure carichi una capsula sartoriale dimostrativa per esplorare Camerino, CIEDE2000 e Atelier Care.",
+                text = "Cataloghi il suo primo capo con il riconoscimento fotografico automatico oppure carichi una capsula sartoriale dimostrativa per esplorare Camerino, armonia cromatica e cura delle fibre.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -931,6 +1035,7 @@ private fun GarmentDetailSheetContent(
     onWearToday: () -> Unit,
     onAddToFitting: () -> Unit,
     onToggleArchive: () -> Unit,
+    onEdit: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     val restHours = AtelierCareEngine.restHoursRemaining(garment)
@@ -1198,6 +1303,29 @@ private fun GarmentDetailSheetContent(
             }
         }
 
+        OutlinedButton(
+            onClick = onEdit,
+            shape = RoundedCornerShape(6.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("sheet_edit_garment_button")
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Edit,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.secondary
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "MODIFICA DETTAGLI CAPO",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1327,31 +1455,31 @@ private fun AtelierToolTile(
 ) {
     Surface(
         modifier = modifier
-            .height(74.dp)
+            .heightIn(min = 74.dp)
             .clickable(enabled = enabled, onClick = onClick)
             .testTag(tag),
-        shape = RoundedCornerShape(6.dp),
-        color = OpticalWhite,
-        border = BorderStroke(1.dp, PaleGoldHairline)
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 8.dp),
+                .padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
-                tint = TuscanBronze,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = ArchitecturalInk,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center

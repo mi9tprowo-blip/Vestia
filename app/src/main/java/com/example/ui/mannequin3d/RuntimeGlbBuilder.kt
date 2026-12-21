@@ -234,15 +234,20 @@ object RuntimeGlbBuilder {
             var maxX = Float.NEGATIVE_INFINITY
             var maxY = Float.NEGATIVE_INFINITY
             var maxZ = Float.NEGATIVE_INFINITY
-            var i = 0
-            while (i + 2 < mesh.positions.size) {
-                val x = mesh.positions[i]
-                val y = mesh.positions[i + 1]
-                val z = mesh.positions[i + 2]
-                minX = min(minX, x); maxX = max(maxX, x)
-                minY = min(minY, y); maxY = max(maxY, y)
-                minZ = min(minZ, z); maxZ = max(maxZ, z)
-                i += 3
+            if (mesh.positions.isEmpty()) {
+                minX = 0f; minY = 0f; minZ = 0f
+                maxX = 0f; maxY = 0f; maxZ = 0f
+            } else {
+                var i = 0
+                while (i + 2 < mesh.positions.size) {
+                    val x = mesh.positions[i]
+                    val y = mesh.positions[i + 1]
+                    val z = mesh.positions[i + 2]
+                    minX = min(minX, x); maxX = max(maxX, x)
+                    minY = min(minY, y); maxY = max(maxY, y)
+                    minZ = min(minZ, z); maxZ = max(maxZ, z)
+                    i += 3
+                }
             }
 
             val posAccIdx = accessors.length()

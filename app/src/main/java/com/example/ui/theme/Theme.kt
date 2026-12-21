@@ -80,9 +80,3 @@ fun VestiaTheme(
         content = content
     )
 }
-
-@Composable
-fun MyApplicationTheme(
-    darkTheme: Boolean = false,
-    content: @Composable () -> Unit
-) = VestiaTheme(darkTheme = darkTheme, content = content)

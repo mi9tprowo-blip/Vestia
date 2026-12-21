@@ -221,6 +221,34 @@ interface LocalGarmentDao {
     )
 
     @Query(
+        "UPDATE local_garments SET name = :name, category = :category, subcategory = :subcategory, " +
+            "fabric = :fabric, brand = :brand, colorHex = :colorHex, colorName = :colorName, " +
+            "season = :season, formality = :formality, thermalWeight = :thermalWeight, " +
+            "careGuide = :careGuide, editorialNotes = :editorialNotes, " +
+            "photoUri = :photoUri, styleTagsCsv = :styleTagsCsv, updatedAtMillis = :nowMillis " +
+            "WHERE id = :garmentId AND userId = :userId"
+    )
+    suspend fun updateGarmentMetadata(
+        garmentId: String,
+        userId: String,
+        name: String,
+        category: String,
+        subcategory: String,
+        fabric: String,
+        brand: String,
+        colorHex: String,
+        colorName: String,
+        season: String,
+        formality: Int,
+        thermalWeight: Int,
+        careGuide: String,
+        editorialNotes: String,
+        photoUri: String?,
+        styleTagsCsv: String,
+        nowMillis: Long
+    )
+
+    @Query(
         "UPDATE local_garments SET archived = :archived, updatedAtMillis = :nowMillis " +
             "WHERE id = :garmentId AND userId = :userId"
     )

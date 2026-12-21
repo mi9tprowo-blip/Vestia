@@ -33,13 +33,16 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
+import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /**
@@ -288,6 +291,61 @@ class VestiaRepository(
         }
     }
 
+    override suspend fun updateGarment(
+        garmentId: String,
+        name: String,
+        category: GarmentCategory,
+        subcategory: String,
+        fabric: String,
+        brand: String,
+        colorHex: String,
+        colorName: String,
+        season: GarmentSeason,
+        formality: Int,
+        thermalWeight: Int,
+        careGuide: String,
+        editorialNotes: String,
+        photoUri: String?,
+        styleTags: List<String>
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            require(garmentId.isNotBlank()) { "ID capo non valido." }
+            val cleanName = name.trim().take(100)
+            require(cleanName.isNotEmpty()) { "Inserire il nome del capo." }
+            val cleanFabric = fabric.trim().ifBlank { "Cotone Egiziano" }.take(60)
+            val cleanColorName = colorName.trim().ifBlank { "Nero Inchiostro" }.take(40)
+            val normalizedHex = normalizeHex(colorHex)
+            val normalizedTags = GarmentStyleTag.normalize(styleTags)
+            val safePhoto = photoUri?.trim()?.take(500)?.takeIf { it.isNotBlank() }
+
+            localGarmentDao.updateGarmentMetadata(
+                garmentId = garmentId,
+                userId = uid,
+                name = cleanName,
+                category = category.name,
+                subcategory = subcategory.trim().take(60),
+                fabric = cleanFabric,
+                brand = brand.trim().take(60),
+                colorHex = normalizedHex,
+                colorName = cleanColorName,
+                season = season.name,
+                formality = formality.coerceIn(1, 10),
+                thermalWeight = thermalWeight.coerceIn(1, 5),
+                careGuide = careGuide.trim().take(300),
+                editorialNotes = editorialNotes.trim().take(400),
+                photoUri = safePhoto,
+                styleTagsCsv = normalizedTags.joinToString(","),
+                nowMillis = System.currentTimeMillis()
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     override suspend fun recordGarmentWorn(garmentId: String): Result<Unit> {
         return try {
             val uid = requireUserId()
@@ -308,19 +366,26 @@ class VestiaRepository(
             val validIds = garmentIds.filter { it.isNotBlank() }.distinct()
             require(validIds.isNotEmpty()) { "Nessun capo selezionato." }
 
-            // Update local garment wear counts & fiber rest timestamps
+            // Local Room wear count & fiber rest timestamps always succeed immediately
             localGarmentDao.recordGarmentsWorn(validIds, uid, System.currentTimeMillis())
 
-            // Also increment wornCount on the saved Firestore outfit if provided
+            // Best-effort Firestore increment for saved outfits (offline-safe: local tracking still succeeds)
             if (!outfitId.isNullOrBlank()) {
-                val outfitRef = userDoc(uid).collection("outfits").document(outfitId)
-                path = outfitRef.path
-                outfitRef.update(
-                    mapOf(
-                        "wornCount" to FieldValue.increment(1),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                try {
+                    val outfitRef = userDoc(uid).collection("outfits").document(outfitId)
+                    path = outfitRef.path
+                    outfitRef.update(
+                        mapOf(
+                            "wornCount" to FieldValue.increment(1),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("VestiaRepository", "Local wear count updated; remote outfit wornCount sync deferred.", e)
+                    handleFirestoreError(e, OperationType.UPDATE, path)
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -405,7 +470,9 @@ class VestiaRepository(
             require(garmentId.isNotBlank())
             val photoUri = localGarmentDao.getPhotoUri(garmentId, uid)
             localGarmentDao.deleteGarment(garmentId, uid)
-            GarmentCutoutEngine.deleteCutoutFiles(photoUri)
+            withContext(Dispatchers.IO) {
+                GarmentCutoutEngine.deleteCutoutFiles(photoUri)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -613,10 +680,12 @@ class VestiaRepository(
 
             // 1. Delete all local garment cutout files + user body photo + Room SQLite rows
             val localGarments = localGarmentDao.getGarmentsForUserOnce(uid)
-            localGarments.forEach { entity ->
-                GarmentCutoutEngine.deleteCutoutFiles(entity.photoUri)
+            withContext(Dispatchers.IO) {
+                localGarments.forEach { entity ->
+                    GarmentCutoutEngine.deleteCutoutFiles(entity.photoUri)
+                }
+                GarmentCutoutEngine.clearUserBodyPhoto(context)
             }
-            GarmentCutoutEngine.clearUserBodyPhoto(context)
             localGarmentDao.deleteAllForUser(uid)
             localCalendarDao.deleteAllForUser(uid)
 

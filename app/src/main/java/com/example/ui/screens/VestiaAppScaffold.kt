@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +68,9 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.firebase.deleteFirebaseAccountAndSignOut
+import com.example.firebase.reauthenticateWithGoogle
 import com.example.firebase.signOutUser
+import com.example.model.Garment
 import com.example.model.MannequinModel
 import com.example.model.NotificationKind
 import com.example.model.UiState
@@ -109,8 +112,9 @@ fun VestiaAppScaffold(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var currentTab by remember { mutableStateOf(VestiaTab.WARDROBE) }
+    var currentTab by rememberSaveable { mutableStateOf(VestiaTab.WARDROBE) }
     var showAddGarmentSheet by remember { mutableStateOf(false) }
+    var editingGarment by remember { mutableStateOf<Garment?>(null) }
     var showCalendarSheet by remember { mutableStateOf(false) }
     var showPackingSheet by remember { mutableStateOf(false) }
     var showAnalyticsSheet by remember { mutableStateOf(false) }
@@ -239,9 +243,9 @@ fun VestiaAppScaffold(
                                                 .background(AtelierSage)
                                         )
                                         Text(
-                                            text = "GOOGLE • LOCALE",
+                                            text = if (viewModel.isPreviewMode) "LOCALE" else "GOOGLE • LOCALE",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = TuscanBronze
+                                            color = MaterialTheme.colorScheme.secondary
                                         )
                                     }
                                 }
@@ -254,8 +258,11 @@ fun VestiaAppScaffold(
                                     BadgedBox(
                                         badge = {
                                             if (unreadCount > 0) {
-                                                Badge(containerColor = TuscanBronze) {
-                                                    Text(unreadCount.coerceAtMost(9).toString(), color = OpticalWhite)
+                                                Badge(containerColor = MaterialTheme.colorScheme.secondary) {
+                                                    Text(
+                                                        text = if (unreadCount > 9) "9+" else unreadCount.toString(),
+                                                        color = MaterialTheme.colorScheme.onSecondary
+                                                    )
                                                 }
                                             }
                                         }
@@ -263,22 +270,25 @@ fun VestiaAppScaffold(
                                         Icon(
                                             imageVector = Icons.Outlined.Notifications,
                                             contentDescription = "Notifiche e Profilo Atelier",
-                                            tint = ArchitecturalInk
+                                            tint = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
                             }
                         )
-                        HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.8.dp)
                     }
                 },
                 floatingActionButton = {
                     if (currentTab == VestiaTab.WARDROBE) {
                         FloatingActionButton(
-                            onClick = { showAddGarmentSheet = true },
-                            containerColor = ArchitecturalInk,
-                            contentColor = ChampagneGold,
-                            shape = RoundedCornerShape(8.dp),
+                            onClick = {
+                                editingGarment = null
+                                showAddGarmentSheet = true
+                            },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.tertiary,
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.testTag("fab_add_garment")
                         ) {
                             Icon(
@@ -290,11 +300,10 @@ fun VestiaAppScaffold(
                 },
                 bottomBar = {
                     if (!useRail) {
-                        Column(modifier = Modifier.background(OpticalWhite)) {
-                            HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
+                        Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.8.dp)
                             NavigationBar(
-                                containerColor = OpticalWhite,
-                                modifier = Modifier.navigationBarsPadding()
+                                containerColor = MaterialTheme.colorScheme.surface
                             ) {
                                 VestiaTab.entries.forEach { tab ->
                                     val selected = currentTab == tab
@@ -363,8 +372,20 @@ fun VestiaAppScaffold(
                                 viewModel.applyDailyLookToFittingRoom()
                                 currentTab = VestiaTab.FITTING
                             },
-                            onToggleArchive = { viewModel.toggleGarmentArchived(it) },
-                            onDeleteGarment = { viewModel.deleteGarment(it) },
+                            onToggleArchive = { garment ->
+                                viewModel.toggleGarmentArchived(garment) { id ->
+                                    VestiaNotificationManager.cancelFiberRestAlert(context, id)
+                                }
+                            },
+                            onDeleteGarment = { garment ->
+                                viewModel.deleteGarment(garment) { id ->
+                                    VestiaNotificationManager.cancelFiberRestAlert(context, id)
+                                }
+                            },
+                            onEditGarment = { garment ->
+                                editingGarment = garment
+                                showAddGarmentSheet = true
+                            },
                             onAddGarmentToFitting = { garment ->
                                 viewModel.toggleFittingLayer(garment)
                                 currentTab = VestiaTab.FITTING
@@ -383,7 +404,11 @@ fun VestiaAppScaffold(
                             onOpenCalendar = { showCalendarSheet = true },
                             onOpenPackingCapsule = { showPackingSheet = true },
                             onOpenAnalytics = { showAnalyticsSheet = true },
-                            onToggleLaundry = { garment -> viewModel.toggleGarmentInLaundry(garment) },
+                            onToggleLaundry = { garment ->
+                                viewModel.toggleGarmentInLaundry(garment) { id ->
+                                    VestiaNotificationManager.cancelFiberRestAlert(context, id)
+                                }
+                            },
                             onSaveEditedCutout = { garmentId, editedBitmap ->
                                 viewModel.saveEditedGarmentCutout(context, garmentId, editedBitmap)
                             }
@@ -466,18 +491,11 @@ fun VestiaAppScaffold(
                                 viewModel.updateProfileSettings(city = city)
                                 viewModel.refreshWeather(city)
                             },
-                            onUpdateDailyReminder = { enabled, hour, minute, city ->
+                            onUpdateDailyReminder = { enabled, hour, minute, _ ->
                                 viewModel.updateProfileSettings(
                                     dailyReminderEnabled = enabled,
                                     dailyReminderHour = hour,
                                     dailyReminderMinute = minute
-                                )
-                                VestiaNotificationManager.scheduleDailyLookReminder(
-                                    context = context,
-                                    enabled = enabled,
-                                    hour = hour,
-                                    minute = minute,
-                                    city = city
                                 )
                             },
                             onUpdateFiberRestAlerts = { enabled ->
@@ -506,13 +524,24 @@ fun VestiaAppScaffold(
                             onImportBackupZip = { uri -> viewModel.importWardrobeBackup(context, uri) },
                             onOpenPrivacyPolicy = { showPrivacySheet = true },
                             onDeleteAccount = {
-                                viewModel.deleteAccountAndAllData(
+                                // Re-authenticate FIRST so we never wipe user data if Auth rejects stale credentials.
+                                reauthenticateWithGoogle(
                                     context = context,
-                                    onDataCleared = {
-                                        deleteFirebaseAccountAndSignOut(
-                                            credentialManager = credentialManager,
-                                            scope = scope,
-                                            onDeleted = {},
+                                    credentialManager = credentialManager,
+                                    scope = scope,
+                                    onSuccess = {
+                                        viewModel.deleteAccountAndAllData(
+                                            context = context,
+                                            onDataCleared = {
+                                                deleteFirebaseAccountAndSignOut(
+                                                    credentialManager = credentialManager,
+                                                    scope = scope,
+                                                    onDeleted = {},
+                                                    onError = { msg ->
+                                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                    }
+                                                )
+                                            },
                                             onError = { msg ->
                                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                                             }
@@ -538,37 +567,64 @@ fun VestiaAppScaffold(
 
     if (showAddGarmentSheet) {
         val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val targetEdit = editingGarment
         ModalBottomSheet(
             onDismissRequest = {
                 viewModel.clearVisionDraft()
+                editingGarment = null
                 showAddGarmentSheet = false
             },
             sheetState = addSheetState,
-            containerColor = OpticalWhite
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             AddGarmentSheetContent(
                 visionDraft = visionDraft,
                 visionLoading = visionLoading,
                 visionError = visionError,
+                editingGarment = targetEdit,
                 onAnalyzePhoto = { bitmap -> viewModel.autoCatalogGarmentFromPhoto(bitmap) },
                 onSave = { name, category, subcategory, fabric, brand, colorHex, colorName, season, formality, thermalWeight, careGuide, editorialNotes, photoUri, styleTags ->
-                    viewModel.addGarment(
-                        name = name,
-                        category = category,
-                        subcategory = subcategory,
-                        fabric = fabric,
-                        brand = brand,
-                        colorHex = colorHex,
-                        colorName = colorName,
-                        season = season,
-                        formality = formality,
-                        thermalWeight = thermalWeight,
-                        careGuide = careGuide,
-                        editorialNotes = editorialNotes,
-                        photoUri = photoUri,
-                        styleTags = styleTags,
-                        onSuccess = { showAddGarmentSheet = false }
-                    )
+                    if (targetEdit != null) {
+                        viewModel.updateGarment(
+                            garmentId = targetEdit.id,
+                            name = name,
+                            category = category,
+                            subcategory = subcategory,
+                            fabric = fabric,
+                            brand = brand,
+                            colorHex = colorHex,
+                            colorName = colorName,
+                            season = season,
+                            formality = formality,
+                            thermalWeight = thermalWeight,
+                            careGuide = careGuide,
+                            editorialNotes = editorialNotes,
+                            photoUri = photoUri,
+                            styleTags = styleTags,
+                            onSuccess = {
+                                editingGarment = null
+                                showAddGarmentSheet = false
+                            }
+                        )
+                    } else {
+                        viewModel.addGarment(
+                            name = name,
+                            category = category,
+                            subcategory = subcategory,
+                            fabric = fabric,
+                            brand = brand,
+                            colorHex = colorHex,
+                            colorName = colorName,
+                            season = season,
+                            formality = formality,
+                            thermalWeight = thermalWeight,
+                            careGuide = careGuide,
+                            editorialNotes = editorialNotes,
+                            photoUri = photoUri,
+                            styleTags = styleTags,
+                            onSuccess = { showAddGarmentSheet = false }
+                        )
+                    }
                 }
             )
         }

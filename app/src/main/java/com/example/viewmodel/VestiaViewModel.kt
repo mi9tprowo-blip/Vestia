@@ -342,6 +342,54 @@ class VestiaViewModel(
         }
     }
 
+    fun updateGarment(
+        garmentId: String,
+        name: String,
+        category: GarmentCategory,
+        subcategory: String,
+        fabric: String,
+        brand: String,
+        colorHex: String,
+        colorName: String,
+        season: GarmentSeason,
+        formality: Int,
+        thermalWeight: Int,
+        careGuide: String,
+        editorialNotes: String,
+        photoUri: String?,
+        styleTags: List<String>,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val resolvedTags = GarmentStyleTag.normalize(styleTags).ifEmpty {
+                GarmentStyleTag.deriveBaselineTags(formality, season, thermalWeight)
+            }
+            repository.updateGarment(
+                garmentId = garmentId,
+                name = name,
+                category = category,
+                subcategory = subcategory,
+                fabric = fabric,
+                brand = brand,
+                colorHex = colorHex,
+                colorName = colorName,
+                season = season,
+                formality = formality,
+                thermalWeight = thermalWeight,
+                careGuide = careGuide,
+                editorialNotes = editorialNotes,
+                photoUri = photoUri,
+                styleTags = resolvedTags
+            ).onSuccess {
+                _visionDraft.value = null
+                _statusMessage.value = "Modifiche al capo salvate sul dispositivo."
+                onSuccess()
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage ?: "Impossibile aggiornare il capo."
+            }
+        }
+    }
+
     /**
      * Quick photo capture directly from a category carousel in the Fitting Room:
      * Saves the photographed & ML-Kit-cut-out garment locally in Room, runs Gemini Vision
@@ -485,13 +533,13 @@ class VestiaViewModel(
         }
     }
 
-    fun toggleGarmentInLaundry(garment: Garment) {
+    fun toggleGarmentInLaundry(garment: Garment, onCancelFiberRest: (String) -> Unit = {}) {
         viewModelScope.launch {
             val next = !garment.inLaundry
             repository.setGarmentInLaundry(garment.id, next)
                 .onSuccess {
                     if (next) {
-                        // Automatically remove from current fitting mannequin if selected
+                        onCancelFiberRest(garment.id)
                         val cat = GarmentCategory.fromRaw(garment.category)
                         if (_fittingState.value.selectedLayers[cat]?.id == garment.id) {
                             setFittingLayer(cat, null)
@@ -512,70 +560,76 @@ class VestiaViewModel(
     fun batchImportGarmentPhotos(context: Context, uris: List<Uri>) {
         if (uris.isEmpty() || _batchImportProgress.value != null) return
         val appContext = context.applicationContext
+        val limitedUris = uris.take(12)
         viewModelScope.launch {
             var importedCount = 0
             try {
-                uris.take(12).forEachIndexed { index, uri ->
+                limitedUris.forEachIndexed { index, uri ->
                     _batchImportProgress.value = BatchImportProgress(
                         currentIndex = index + 1,
-                        totalCount = uris.take(12).size,
-                        currentLabel = "Scontorno ML Kit e analisi capo ${index + 1}..."
+                        totalCount = limitedUris.size,
+                        currentLabel = "Scontorno e analisi capo ${index + 1} di ${limitedUris.size}..."
                     )
-                    val bitmap = GarmentCutoutEngine.decodeSoftwareBitmap(appContext, uri) ?: return@forEachIndexed
-                    val cutout = GarmentCutoutEngine.extractGarmentCutout(appContext, bitmap)
-
-                    var name = "Capo Importato ${index + 1}"
-                    var category = GarmentCategory.TOP
-                    var subcategory = "Capo Atelier"
-                    var fabric = "Cotone Egiziano"
-                    var hex = "#2C353D"
-                    var colorName = "Neutro"
-                    var season = GarmentSeason.ALL_SEASON
-                    var formality = 6
-                    var thermal = 3
-                    var care = "Seguire etichetta fibra e riporre su gruccia sagomata."
-                    var notes = cutout.statusNote
-                    var tags = emptyList<String>()
-
+                    val bitmap = GarmentCutoutEngine.decodeSoftwareBitmapAsync(appContext, uri)
+                        ?: return@forEachIndexed
                     try {
-                        val draft = stylistRepository.analyzeGarmentPhoto(bitmap)
-                        if (draft.name.isNotBlank()) name = draft.name
-                        category = draft.category
-                        if (draft.subcategory.isNotBlank()) subcategory = draft.subcategory
-                        if (draft.fabric.isNotBlank()) fabric = draft.fabric
-                        hex = draft.colorHex
-                        if (draft.colorName.isNotBlank()) colorName = draft.colorName
-                        season = draft.season
-                        formality = draft.formality
-                        thermal = draft.thermalWeight
-                        if (draft.careGuide.isNotBlank()) care = draft.careGuide
-                        if (draft.editorialNotes.isNotBlank()) notes = draft.editorialNotes
-                        tags = draft.styleTags
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(VM_TAG, "Batch import Gemini analysis fallback for item ${index + 1}", e)
-                    }
+                        val cutout = GarmentCutoutEngine.extractGarmentCutout(appContext, bitmap)
 
-                    val finalTags = GarmentStyleTag.normalize(tags).ifEmpty {
-                        GarmentStyleTag.deriveBaselineTags(formality, season, thermal)
+                        var name = "Capo Importato ${index + 1}"
+                        var category = GarmentCategory.TOP
+                        var subcategory = "Capo Atelier"
+                        var fabric = "Cotone Egiziano"
+                        var hex = "#2C353D"
+                        var colorName = "Neutro"
+                        var season = GarmentSeason.ALL_SEASON
+                        var formality = 6
+                        var thermal = 3
+                        var care = "Seguire etichetta fibra e riporre su gruccia sagomata."
+                        var notes = cutout.statusNote
+                        var tags = emptyList<String>()
+
+                        try {
+                            val draft = stylistRepository.analyzeGarmentPhoto(bitmap)
+                            if (draft.name.isNotBlank()) name = draft.name
+                            category = draft.category
+                            if (draft.subcategory.isNotBlank()) subcategory = draft.subcategory
+                            if (draft.fabric.isNotBlank()) fabric = draft.fabric
+                            hex = draft.colorHex
+                            if (draft.colorName.isNotBlank()) colorName = draft.colorName
+                            season = draft.season
+                            formality = draft.formality
+                            thermal = draft.thermalWeight
+                            if (draft.careGuide.isNotBlank()) care = draft.careGuide
+                            if (draft.editorialNotes.isNotBlank()) notes = draft.editorialNotes
+                            tags = draft.styleTags
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(VM_TAG, "Batch import AI analysis fallback for item ${index + 1}", e)
+                        }
+
+                        val finalTags = GarmentStyleTag.normalize(tags).ifEmpty {
+                            GarmentStyleTag.deriveBaselineTags(formality, season, thermal)
+                        }
+                        repository.addGarment(
+                            name = name,
+                            category = category,
+                            subcategory = subcategory,
+                            fabric = fabric,
+                            brand = "",
+                            colorHex = hex,
+                            colorName = colorName,
+                            season = season,
+                            formality = formality,
+                            thermalWeight = thermal,
+                            careGuide = care,
+                            editorialNotes = notes,
+                            photoUri = cutout.cutoutUri.toString(),
+                            styleTags = finalTags
+                        ).onSuccess { importedCount++ }
+                    } finally {
+                        if (!bitmap.isRecycled) bitmap.recycle()
                     }
-                    repository.addGarment(
-                        name = name,
-                        category = category,
-                        subcategory = subcategory,
-                        fabric = fabric,
-                        brand = "",
-                        colorHex = hex,
-                        colorName = colorName,
-                        season = season,
-                        formality = formality,
-                        thermalWeight = thermal,
-                        careGuide = care,
-                        editorialNotes = notes,
-                        photoUri = cutout.cutoutUri.toString(),
-                        styleTags = finalTags
-                    ).onSuccess { importedCount++ }
                 }
                 _statusMessage.value = "Importazione completata: $importedCount capi scontornati e salvati localmente."
             } finally {
@@ -600,17 +654,22 @@ class VestiaViewModel(
                     .onFailure { err ->
                         _statusMessage.value = err.localizedMessage ?: "Impossibile salvare il ritaglio."
                     }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _statusMessage.value = e.localizedMessage ?: "Errore salvataggio ritaglio."
             }
         }
     }
 
-    fun toggleGarmentArchived(garment: Garment) {
+    fun toggleGarmentArchived(garment: Garment, onCancelFiberRest: (String) -> Unit = {}) {
         viewModelScope.launch {
             val next = !garment.archived
             repository.setGarmentArchived(garment.id, next)
                 .onSuccess {
+                    if (next) {
+                        onCancelFiberRest(garment.id)
+                    }
                     _statusMessage.value = if (next) {
                         "${garment.name} spostato in archivio stagionale."
                     } else {
@@ -623,15 +682,14 @@ class VestiaViewModel(
         }
     }
 
-    fun deleteGarment(garment: Garment) {
+    fun deleteGarment(garment: Garment, onCancelFiberRest: (String) -> Unit = {}) {
         viewModelScope.launch {
             repository.deleteGarment(garment.id)
                 .onSuccess {
-                    // Remove from fitting room if selected
+                    onCancelFiberRest(garment.id)
                     val category = GarmentCategory.fromRaw(garment.category)
-                    val currentSelected = _fittingState.value.selectedLayers[category]
-                    if (currentSelected?.id == garment.id) {
-                        toggleFittingLayer(garment)
+                    if (_fittingState.value.selectedLayers[category]?.id == garment.id) {
+                        setFittingLayer(category, null)
                     }
                     _statusMessage.value = "Capo rimosso dalla memoria locale."
                 }
@@ -876,7 +934,7 @@ class VestiaViewModel(
                 garmentIds = selected.map { it.id },
                 harmonyScore = state.harmony.score,
                 harmonyType = state.harmony.harmonyType,
-                weatherSummary = "${w.city} ${w.temperatureC.toInt()} C, ${w.conditionDescription}",
+                weatherSummary = "${w.city} ${w.temperatureC.toInt()}°C, ${w.conditionDescription}",
                 stylistNote = selected.joinToString(" + ") { "${it.name} (${it.fabric})" }
             ).onSuccess {
                 _statusMessage.value = "Outfit salvato e sincronizzato nel cloud."
@@ -908,7 +966,7 @@ class VestiaViewModel(
                     garmentIds = bounded.map { it.id },
                     harmonyScore = harmony.score,
                     harmonyType = harmony.harmonyType,
-                    weatherSummary = "${w.city} ${w.temperatureC.toInt()} C, ${w.conditionDescription}",
+                    weatherSummary = "${w.city} ${w.temperatureC.toInt()}°C, ${w.conditionDescription}",
                     stylistNote = bounded.joinToString(" + ") { "${it.name} (${it.fabric})" }
                 ).onSuccess {
                     _statusMessage.value = if (isPreviewMode) {
@@ -1174,9 +1232,10 @@ class VestiaViewModel(
             _statusMessage.value = "Selezioni almeno un capo prima di condividere il look."
             return
         }
+        val appContext = context.applicationContext
         viewModelScope.launch {
             OutfitShareCardGenerator.shareOutfitLookCard(
-                context = context,
+                context = appContext,
                 title = "Composizione Camerino 3D",
                 occasion = state.generatorMoodTag?.let { GarmentStyleTag.displayLabel(it) } ?: "Quotidiano Sartoriale",
                 harmonyScore = state.harmony.score,
@@ -1196,9 +1255,10 @@ class VestiaViewModel(
             _statusMessage.value = "Nessun capo attivo associato a questo look."
             return
         }
+        val appContext = context.applicationContext
         viewModelScope.launch {
             OutfitShareCardGenerator.shareOutfitLookCard(
-                context = context,
+                context = appContext,
                 title = outfit.title,
                 occasion = outfit.occasion,
                 harmonyScore = outfit.harmonyScore,

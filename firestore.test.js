@@ -3,12 +3,14 @@ const {
   assertFails,
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
+const { serverTimestamp } = require("firebase/firestore");
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_atelier_01";
+const ALICE_EMAIL = "elena@example.com";
 const BOB_UID = "bob_atelier_02";
 
 const [emulatorHost, emulatorPortStr] = (
@@ -16,11 +18,11 @@ const [emulatorHost, emulatorPortStr] = (
 ).split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
-function validProfile(uid, ts) {
+function validProfile(uid, ts = serverTimestamp(), email = ALICE_EMAIL) {
   return {
     userId: uid,
     displayName: "Elena Conti",
-    email: "elena@example.com",
+    email,
     season: "WINTER",
     silhouette: "TAILORED",
     mannequinModel: "FEMME",
@@ -34,7 +36,7 @@ function validProfile(uid, ts) {
   };
 }
 
-function validGarment(uid, ts) {
+function validGarment(uid, ts = serverTimestamp()) {
   return {
     userId: uid,
     name: "Cappotto Doppiopetto in Cashmere",
@@ -51,13 +53,14 @@ function validGarment(uid, ts) {
     editorialNotes: "Spalla morbida e revers a lancia.",
     styleTags: ["FORMAL", "WINTER", "BUSINESS"],
     archived: false,
+    inLaundry: false,
     wearCount: 0,
     createdAt: ts,
     updatedAt: ts,
   };
 }
 
-function validOutfit(uid, ts) {
+function validOutfit(uid, ts = serverTimestamp()) {
   return {
     userId: uid,
     title: "Riunione in Brera",
@@ -65,7 +68,7 @@ function validOutfit(uid, ts) {
     garmentIds: ["garment_1", "garment_2"],
     harmonyScore: 94,
     harmonyType: "Neutro Architettonico",
-    weatherSummary: "12 C, Cielo sereno",
+    weatherSummary: "12°C, Cielo sereno",
     stylistNote: "Contrasto pulito tra cashmere blu notte e popeline avorio.",
     wornCount: 0,
     createdAt: ts,
@@ -73,11 +76,11 @@ function validOutfit(uid, ts) {
   };
 }
 
-function validNotification(uid, ts) {
+function validNotification(uid, ts = serverTimestamp()) {
   return {
     userId: uid,
     title: "Look del Giorno pronto",
-    body: "14 C a Milano: consigliato blazer in lana vergine.",
+    body: "14°C a Milano: consigliato blazer in lana vergine.",
     kind: "DAILY_LOOK",
     read: false,
     createdAt: ts,
@@ -111,11 +114,10 @@ beforeEach(async () => {
 
 test("Unauthenticated user: denied across profiles, garments, outfits, and notifications", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  const ts = new Date(Date.now() - 2000);
 
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
   await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID, ts))
+    unauthDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID))
   );
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).collection("garments").get()
@@ -126,7 +128,7 @@ test("Unauthenticated user: denied across profiles, garments, outfits, and notif
       .doc(ALICE_UID)
       .collection("garments")
       .doc("g1")
-      .set(validGarment(ALICE_UID, ts))
+      .set(validGarment(ALICE_UID))
   );
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).collection("outfits").get()
@@ -140,13 +142,14 @@ test("Unauthenticated user: denied across profiles, garments, outfits, and notif
   );
 });
 
-test("UserStyleProfile: owner CRUD succeeds; cross-user PII read, shadow field, and future timestamp fail", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+test("UserStyleProfile: owner CRUD succeeds; cross-user PII, spoofed email, backdated ts, and shadow field fail", async () => {
+  const aliceDb = testEnv
+    .authenticatedContext(ALICE_UID, { email: ALICE_EMAIL })
+    .firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const ts = new Date(Date.now() - 5000);
 
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID, ts))
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID))
   );
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
 
@@ -157,7 +160,23 @@ test("UserStyleProfile: owner CRUD succeeds; cross-user PII read, shadow field, 
       city: "Firenze",
       dailyReminderHour: 7,
       dailyReminderMinute: 30,
-      updatedAt: new Date(Date.now() - 1000),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Reject invalid reminder bounds
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      dailyReminderHour: 25,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Reject spoofed email mutation not matching auth token
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      email: "spoofed@evil.example",
+      updatedAt: serverTimestamp(),
     })
   );
 
@@ -166,7 +185,7 @@ test("UserStyleProfile: owner CRUD succeeds; cross-user PII read, shadow field, 
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({
       city: "Roma",
-      updatedAt: new Date(Date.now() - 500),
+      updatedAt: serverTimestamp(),
     })
   );
 
@@ -177,11 +196,17 @@ test("UserStyleProfile: owner CRUD succeeds; cross-user PII read, shadow field, 
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       isAdmin: true,
-      updatedAt: new Date(Date.now() - 500),
+      updatedAt: serverTimestamp(),
     })
   );
 
-  // Future timestamp rejected
+  // Client backdated and future timestamps rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      city: "Torino",
+      updatedAt: new Date(Date.now() - 60000),
+    })
+  );
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       city: "Torino",
@@ -190,51 +215,61 @@ test("UserStyleProfile: owner CRUD succeeds; cross-user PII read, shadow field, 
   );
 });
 
-test("Garments: owner create, list, wear-count update, archive, and delete succeed; invalid payloads & cross-user fail", async () => {
+test("Garments: owner CRUD, inLaundry toggle, monotonic wearCount, and full list validation enforced", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const ts = new Date(Date.now() - 5000);
 
-  // Empty subcollection list succeeds for owner
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("garments").get()
   );
 
-  // Valid Kotlin-mirrored create (no "id" field)
+  const gRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("garments")
+    .doc("g_cashmere_1");
+
+  await assertSucceeds(gRef.set(validGarment(ALICE_UID)));
+
+  // Monotonic wearCount (+1) succeeds
   await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("garments")
-      .doc("g_cashmere_1")
-      .set(validGarment(ALICE_UID, ts))
+    gRef.update({
+      wearCount: 1,
+      lastWornAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
   );
 
-  // Record garment worn action
+  // Non-monotonic wearCount jump (+5 or reset) rejected
+  await assertFails(
+    gRef.update({
+      wearCount: 5,
+      lastWornAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    gRef.update({
+      wearCount: 0,
+      lastWornAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // inLaundry toggle succeeds
   await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("garments")
-      .doc("g_cashmere_1")
-      .update({
-        wearCount: 1,
-        lastWornAt: new Date(Date.now() - 1000),
-        updatedAt: new Date(Date.now() - 1000),
-      })
+    gRef.update({
+      inLaundry: true,
+      updatedAt: serverTimestamp(),
+    })
   );
 
   // Archive action
   await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("garments")
-      .doc("g_cashmere_1")
-      .update({
-        archived: true,
-        updatedAt: new Date(Date.now() - 500),
-      })
+    gRef.update({
+      archived: true,
+      updatedAt: serverTimestamp(),
+    })
   );
 
   // Reject extra @DocumentId "id" key on create
@@ -244,20 +279,28 @@ test("Garments: owner create, list, wear-count update, archive, and delete succe
       .doc(ALICE_UID)
       .collection("garments")
       .doc("g_bad_id")
-      .set({ ...validGarment(ALICE_UID, ts), id: "g_bad_id" })
+      .set({ ...validGarment(ALICE_UID), id: "g_bad_id" })
   );
 
   // Photo + ML auto-tag update action
   await assertSucceeds(
+    gRef.update({
+      photoUri: "file:///data/user/0/com.aistudio.vestia.qrxmzk/files/cutouts/g1.png",
+      styleTags: ["FORMAL", "WINTER", "EVENING"],
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Reject bad element at index > 0 in styleTags
+  await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
       .collection("garments")
-      .doc("g_cashmere_1")
-      .update({
-        photoUri: "file:///data/user/0/com.aistudio.vestia.qrxmzk/files/cutouts/g1.png",
-        styleTags: ["FORMAL", "WINTER", "EVENING"],
-        updatedAt: new Date(Date.now() - 400),
+      .doc("g_bad_tag_el")
+      .set({
+        ...validGarment(ALICE_UID),
+        styleTags: ["FORMAL", 12345],
       })
   );
 
@@ -269,32 +312,39 @@ test("Garments: owner create, list, wear-count update, archive, and delete succe
       .collection("garments")
       .doc("g_too_many_tags")
       .set({
-        ...validGarment(ALICE_UID, ts),
+        ...validGarment(ALICE_UID),
         styleTags: ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"],
       })
   );
 
-  // Reject invalid colorHex
+  // Reject invalid colorHex & photoUri > 500 chars
   await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
       .collection("garments")
       .doc("g_bad_hex")
-      .set({ ...validGarment(ALICE_UID, ts), colorHex: "navy" })
+      .set({ ...validGarment(ALICE_UID), colorHex: "navy" })
+  );
+  await assertFails(
+    gRef.update({
+      photoUri: "https://example.com/" + "a".repeat(500),
+      updatedAt: serverTimestamp(),
+    })
   );
 
-  // Reject immutable createdAt mutation
+  // Reject immutable createdAt / userId mutation
   await assertFails(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("garments")
-      .doc("g_cashmere_1")
-      .update({
-        createdAt: new Date(Date.now() - 500),
-        updatedAt: new Date(Date.now() - 500),
-      })
+    gRef.update({
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    gRef.update({
+      userId: BOB_UID,
+      updatedAt: serverTimestamp(),
+    })
   );
 
   // Cross-user read/list/delete denied
@@ -310,81 +360,116 @@ test("Garments: owner create, list, wear-count update, archive, and delete succe
       .delete()
   );
 
-  // Owner delete succeeds
-  await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("garments")
-      .doc("g_cashmere_1")
-      .delete()
-  );
+  await assertSucceeds(gRef.delete());
 });
 
-test("Outfits and Notifications: owner create/update/list succeed; bounds & isolation enforced", async () => {
+test("Outfits and Notifications: owner CRUD, monotonic wornCount, element checks, and isolation enforced", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const ts = new Date(Date.now() - 5000);
 
-  await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("outfits")
-      .doc("outfit_1")
-      .set(validOutfit(ALICE_UID, ts))
-  );
+  const outfitRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("outfits")
+    .doc("outfit_1");
+
+  await assertSucceeds(outfitRef.set(validOutfit(ALICE_UID)));
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("outfits").get()
   );
+
+  // Monotonic wornCount (+1) succeeds, jump fails
   await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("outfits")
-      .doc("outfit_1")
-      .update({
-        wornCount: 1,
-        updatedAt: new Date(Date.now() - 1000),
-      })
+    outfitRef.update({
+      wornCount: 1,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    outfitRef.update({
+      wornCount: 10,
+      updatedAt: serverTimestamp(),
+    })
   );
 
-  // Reject empty garmentIds list
+  // Reject empty garmentIds, > 10 garmentIds, and invalid ID element at index > 0
   await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
       .collection("outfits")
       .doc("outfit_empty")
-      .set({ ...validOutfit(ALICE_UID, ts), garmentIds: [] })
+      .set({ ...validOutfit(ALICE_UID), garmentIds: [] })
   );
-
-  // Notifications create & mark-as-read
-  await assertSucceeds(
+  await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
-      .collection("notifications")
-      .doc("notif_1")
-      .set(validNotification(ALICE_UID, ts))
-  );
-  await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("notifications")
-      .doc("notif_1")
-      .update({
-        read: true,
-        updatedAt: new Date(Date.now() - 500),
+      .collection("outfits")
+      .doc("outfit_too_many")
+      .set({
+        ...validOutfit(ALICE_UID),
+        garmentIds: ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "g9", "g10", "g11"],
       })
   );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("outfits")
+      .doc("outfit_bad_el")
+      .set({
+        ...validOutfit(ALICE_UID),
+        garmentIds: ["valid_1", "bad/slash"],
+      })
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("outfits")
+      .doc("outfit_bad_score")
+      .set({ ...validOutfit(ALICE_UID), harmonyScore: 150 })
+  );
 
-  // Bob cannot list Alice's outfits or notifications
+  // Notifications create, mark-as-read, reject invalid kind, delete
+  const notifRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("notifications")
+    .doc("notif_1");
+  await assertSucceeds(notifRef.set(validNotification(ALICE_UID)));
+  await assertSucceeds(
+    notifRef.update({
+      read: true,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("notifications")
+      .doc("notif_bad_kind")
+      .set({ ...validNotification(ALICE_UID), kind: "MARKETING" })
+  );
+
+  // Bob cannot list or delete Alice's outfits or notifications
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("outfits").get()
   );
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("notifications").get()
   );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("outfits")
+      .doc("outfit_1")
+      .delete()
+  );
+
+  await assertSucceeds(outfitRef.delete());
+  await assertSucceeds(notifRef.delete());
 });

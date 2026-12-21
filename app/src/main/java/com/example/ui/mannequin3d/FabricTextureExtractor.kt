@@ -25,7 +25,10 @@ private const val TARGET_TEXTURE_SIZE = 256
  */
 object FabricTextureExtractor {
 
-    private val cache = object : LruCache<String, Bitmap>(24) {}
+    // 8 MB byte-sized cache (each 256x256 ARGB_8888 swatch is ~256 KB)
+    private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
 
     suspend fun extractFabricTexture(
         context: Context,
@@ -59,7 +62,8 @@ object FabricTextureExtractor {
                 val file = File(parsed.path!!)
                 if (!file.exists()) return null
                 BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
-                val sample = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 512)
+                if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+                val sample = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, TARGET_TEXTURE_SIZE)
                 val decodeOpts = BitmapFactory.Options().apply {
                     inSampleSize = sample
                     inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -69,7 +73,8 @@ object FabricTextureExtractor {
                 context.contentResolver.openInputStream(parsed)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, boundsOpts)
                 }
-                val sample = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 512)
+                if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+                val sample = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, TARGET_TEXTURE_SIZE)
                 val decodeOpts = BitmapFactory.Options().apply {
                     inSampleSize = sample
                     inPreferredConfig = Bitmap.Config.ARGB_8888

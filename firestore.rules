@@ -1,5 +1,80 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID, 1-128 chars, [a-zA-Z0-9_-])
+// Fields:
+//   - userId: string (required, immutable, == userId == request.auth.uid)
+//   - displayName: string (required, 1-80 chars)
+//   - email: string | null (optional, <= 120 chars; on update, if modified must be
+//            deleted, null, or equal to request.auth.token.email) - PII, owner-only
+//   - season: enum string (required: WINTER | AUTUMN | SPRING | SUMMER | UNIVERSAL)
+//   - silhouette: enum string (required: TAILORED | RELAXED | ARCHITECTURAL)
+//   - mannequinModel: enum string (required: FEMME | HOMME)
+//   - city: string (required, 1-80 chars)
+//   - dailyReminderEnabled: bool (required)
+//   - dailyReminderHour: int (required, 0-23)
+//   - dailyReminderMinute: int (required, 0-59)
+//   - fiberRestAlertsEnabled: bool (required)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on create and update)
+//
+// Subcollection: users/{userId}/garments
+// Document ID: {garmentId} (1-128 chars, [a-zA-Z0-9_-])
+// Fields:
+//   - userId: string (required, immutable, == userId == request.auth.uid)
+//   - name: string (required, 1-100 chars)
+//   - category: enum string (required: TOP | BOTTOM | OUTERWEAR | SHOES | ACCESSORIES)
+//   - subcategory: string (required, <= 60 chars)
+//   - fabric: string (required, 1-60 chars)
+//   - brand: string (required, <= 60 chars)
+//   - colorHex: string (required, 7 chars, ^#[0-9A-Fa-f]{6}$)
+//   - colorName: string (required, 1-40 chars)
+//   - season: enum string (required: ALL_SEASON | SPRING_SUMMER | AUTUMN_WINTER)
+//   - formality: int (required, 1-10)
+//   - thermalWeight: int (required, 1-5)
+//   - careGuide: string (required, <= 300 chars)
+//   - editorialNotes: string (required, <= 400 chars)
+//   - photoUri: string | null (optional, <= 500 chars)
+//   - styleTags: list<string> (optional, <= 8 items, every item 1-40 chars)
+//   - archived: bool (required)
+//   - inLaundry: bool (optional)
+//   - wearCount: int (required, 0-10000, monotonic +1 increment on wear update)
+//   - lastWornAt: timestamp | null (optional, <= request.time)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on create and update)
+//
+// Subcollection: users/{userId}/outfits
+// Document ID: {outfitId} (1-128 chars, [a-zA-Z0-9_-])
+// Fields:
+//   - userId: string (required, immutable, == userId == request.auth.uid)
+//   - title: string (required, 1-100 chars)
+//   - occasion: string (required, 1-60 chars)
+//   - garmentIds: list<string> (required, 1-10 items, every item valid ID)
+//   - harmonyScore: int (required, 0-100)
+//   - harmonyType: string (required, 1-50 chars)
+//   - weatherSummary: string (required, <= 120 chars)
+//   - stylistNote: string (required, <= 500 chars)
+//   - wornCount: int (required, 0-10000, monotonic +1 increment on worn update)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on create and update)
+//
+// Subcollection: users/{userId}/notifications
+// Document ID: {notificationId} (1-128 chars, [a-zA-Z0-9_-])
+// Fields:
+//   - userId: string (required, immutable, == userId == request.auth.uid)
+//   - title: string (required, 1-100 chars)
+//   - body: string (required, 1-300 chars)
+//   - kind: enum string (required: DAILY_LOOK | FIBER_REST | ATELIER_NOTE)
+//   - read: bool (required)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on create and update)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -8,7 +83,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Hardened global primitives
+    // --- Hardened Global Primitives ---
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -18,7 +94,10 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -29,14 +108,65 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isServerNow(ts) {
+      return ts is timestamp && ts == request.time;
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
     }
 
-    // --- Validation Helpers (Anti-Update-Gap Blueprints) ---
+    function isValidStyleTag(tag) {
+      return tag is string && tag.size() >= 1 && tag.size() <= 40;
+    }
+
+    // Unrolled element-by-element validation (max 8 items)
+    function isValidStyleTags(tags) {
+      return tags is list &&
+             tags.size() <= 8 &&
+             (tags.size() <= 0 || isValidStyleTag(tags[0])) &&
+             (tags.size() <= 1 || isValidStyleTag(tags[1])) &&
+             (tags.size() <= 2 || isValidStyleTag(tags[2])) &&
+             (tags.size() <= 3 || isValidStyleTag(tags[3])) &&
+             (tags.size() <= 4 || isValidStyleTag(tags[4])) &&
+             (tags.size() <= 5 || isValidStyleTag(tags[5])) &&
+             (tags.size() <= 6 || isValidStyleTag(tags[6])) &&
+             (tags.size() <= 7 || isValidStyleTag(tags[7]));
+    }
+
+    // Unrolled element-by-element ID validation (1..10 items)
+    function isValidGarmentIds(ids) {
+      return ids is list &&
+             ids.size() >= 1 &&
+             ids.size() <= 10 &&
+             isValidId(ids[0]) &&
+             (ids.size() <= 1 || isValidId(ids[1])) &&
+             (ids.size() <= 2 || isValidId(ids[2])) &&
+             (ids.size() <= 3 || isValidId(ids[3])) &&
+             (ids.size() <= 4 || isValidId(ids[4])) &&
+             (ids.size() <= 5 || isValidId(ids[5])) &&
+             (ids.size() <= 6 || isValidId(ids[6])) &&
+             (ids.size() <= 7 || isValidId(ids[7])) &&
+             (ids.size() <= 8 || isValidId(ids[8])) &&
+             (ids.size() <= 9 || isValidId(ids[9]));
+    }
+
+    // --- Domain Validators (Called on Both Create and Update) ---
 
     function isValidUserStyleProfile(data, userId) {
-      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+      return data.keys().hasAll([
+               'userId', 'displayName', 'season', 'silhouette',
+               'mannequinModel', 'city', 'dailyReminderEnabled',
+               'dailyReminderHour', 'dailyReminderMinute',
+               'fiberRestAlertsEnabled', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'displayName', 'email', 'season', 'silhouette',
+               'mannequinModel', 'city', 'dailyReminderEnabled',
+               'dailyReminderHour', 'dailyReminderMinute',
+               'fiberRestAlertsEnabled', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 120)) &&
              data.season in ['WINTER', 'AUTUMN', 'SPRING', 'SUMMER', 'UNIVERSAL'] &&
@@ -52,7 +182,20 @@ service cloud.firestore {
     }
 
     function isValidGarment(data, userId) {
-      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+      return data.keys().hasAll([
+               'userId', 'name', 'category', 'subcategory', 'fabric',
+               'brand', 'colorHex', 'colorName', 'season', 'formality',
+               'thermalWeight', 'careGuide', 'editorialNotes',
+               'archived', 'wearCount', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'name', 'category', 'subcategory', 'fabric',
+               'brand', 'colorHex', 'colorName', 'season', 'formality',
+               'thermalWeight', 'careGuide', 'editorialNotes', 'photoUri',
+               'styleTags', 'archived', 'inLaundry', 'wearCount', 'lastWornAt',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
              data.category in ['TOP', 'BOTTOM', 'OUTERWEAR', 'SHOES', 'ACCESSORIES'] &&
              data.subcategory is string && data.subcategory.size() <= 60 &&
@@ -66,8 +209,9 @@ service cloud.firestore {
              data.careGuide is string && data.careGuide.size() <= 300 &&
              data.editorialNotes is string && data.editorialNotes.size() <= 400 &&
              (!('photoUri' in data) || data.photoUri == null || (data.photoUri is string && data.photoUri.size() <= 500)) &&
-             (!('styleTags' in data) || (data.styleTags is list && data.styleTags.size() <= 8 && (data.styleTags.size() == 0 || data.styleTags[0] is string))) &&
+             (!('styleTags' in data) || isValidStyleTags(data.styleTags)) &&
              data.archived is bool &&
+             (!('inLaundry' in data) || data.inLaundry is bool) &&
              data.wearCount is int && data.wearCount >= 0 && data.wearCount <= 10000 &&
              (!('lastWornAt' in data) || data.lastWornAt == null || isValidTimestamp(data.lastWornAt)) &&
              isValidTimestamp(data.createdAt) &&
@@ -75,11 +219,20 @@ service cloud.firestore {
     }
 
     function isValidSavedOutfit(data, userId) {
-      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+      return data.keys().hasAll([
+               'userId', 'title', 'occasion', 'garmentIds',
+               'harmonyScore', 'harmonyType', 'weatherSummary',
+               'stylistNote', 'wornCount', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'title', 'occasion', 'garmentIds',
+               'harmonyScore', 'harmonyType', 'weatherSummary',
+               'stylistNote', 'wornCount', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
              data.occasion is string && data.occasion.size() >= 1 && data.occasion.size() <= 60 &&
-             data.garmentIds is list && data.garmentIds.size() >= 1 && data.garmentIds.size() <= 10 &&
-             data.garmentIds[0] is string &&
+             isValidGarmentIds(data.garmentIds) &&
              data.harmonyScore is int && data.harmonyScore >= 0 && data.harmonyScore <= 100 &&
              data.harmonyType is string && data.harmonyType.size() >= 1 && data.harmonyType.size() <= 50 &&
              data.weatherSummary is string && data.weatherSummary.size() <= 120 &&
@@ -90,7 +243,13 @@ service cloud.firestore {
     }
 
     function isValidAtelierNotification(data, userId) {
-      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+      return data.keys().hasAll([
+               'userId', 'title', 'body', 'kind', 'read', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'title', 'body', 'kind', 'read', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
              data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
              data.kind in ['DAILY_LOOK', 'FIBER_REST', 'ATELIER_NOTE'] &&
@@ -107,23 +266,14 @@ service cloud.firestore {
 
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
-                       incoming().keys().hasAll([
-                         'userId', 'displayName', 'season', 'silhouette',
-                         'mannequinModel', 'city', 'dailyReminderEnabled',
-                         'dailyReminderHour', 'dailyReminderMinute',
-                         'fiberRestAlertsEnabled', 'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'userId', 'displayName', 'email', 'season', 'silhouette',
-                         'mannequinModel', 'city', 'dailyReminderEnabled',
-                         'dailyReminderHour', 'dailyReminderMinute',
-                         'fiberRestAlertsEnabled', 'createdAt', 'updatedAt'
-                       ]) &&
-                       isValidUserStyleProfile(incoming(), userId);
+                       isValidUserStyleProfile(incoming(), userId) &&
+                       isServerNow(incoming().createdAt) &&
+                       isServerNow(incoming().updatedAt);
 
       allow update: if isOwner(userId) &&
                        isValidId(userId) &&
                        isValidUserStyleProfile(incoming(), userId) &&
+                       isServerNow(incoming().updatedAt) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
@@ -131,81 +281,83 @@ service cloud.firestore {
                          'mannequinModel', 'city', 'dailyReminderEnabled',
                          'dailyReminderHour', 'dailyReminderMinute',
                          'fiberRestAlertsEnabled', 'updatedAt'
-                       ]);
+                       ]) &&
+                       // Restrict email updates to null/deletion or the verified auth token email
+                       (!incoming().diff(existing()).affectedKeys().hasAny(['email']) ||
+                         !('email' in incoming()) ||
+                         incoming().email == null ||
+                         ('email' in request.auth.token &&
+                           request.auth.token.email != null &&
+                           incoming().email == request.auth.token.email));
 
       allow delete: if isOwner(userId) && isValidId(userId);
 
       // Wardrobe Garments subcollection
       match /garments/{garmentId} {
-        allow get: if isOwner(userId) && isValidId(garmentId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(garmentId);
+        allow list: if isOwner(userId) && isValidId(userId);
 
         allow create: if isOwner(userId) &&
-                         isValidId(garmentId) &&
-                         incoming().keys().hasAll([
-                           'userId', 'name', 'category', 'subcategory', 'fabric',
-                           'brand', 'colorHex', 'colorName', 'season', 'formality',
-                           'thermalWeight', 'careGuide', 'editorialNotes',
-                           'archived', 'wearCount', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'name', 'category', 'subcategory', 'fabric',
-                           'brand', 'colorHex', 'colorName', 'season', 'formality',
-                           'thermalWeight', 'careGuide', 'editorialNotes', 'photoUri',
-                           'styleTags', 'archived', 'wearCount', 'lastWornAt',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidGarment(incoming(), userId);
-
-        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
                          isValidId(garmentId) &&
                          isValidGarment(incoming(), userId) &&
+                         isServerNow(incoming().createdAt) &&
+                         isServerNow(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(garmentId) &&
+                         isValidGarment(incoming(), userId) &&
+                         isServerNow(incoming().updatedAt) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          (
-                           // Action: Record garment worn (Atelier Care cycle trigger)
-                           incoming().diff(existing()).affectedKeys().hasOnly(['wearCount', 'lastWornAt', 'updatedAt']) ||
+                           // Action: Record garment worn (Atelier Care cycle trigger, monotonic +1)
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['wearCount', 'lastWornAt', 'updatedAt']) &&
+                             incoming().wearCount == existing().wearCount + 1
+                           ) ||
                            // Action: Archive or unarchive
                            incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt']) ||
+                           // Action: Toggle laundry status
+                           incoming().diff(existing()).affectedKeys().hasOnly(['inLaundry', 'updatedAt']) ||
                            // Action: Edit garment details, photo cutout, or ML style tags
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'name', 'category', 'subcategory', 'fabric', 'brand',
                              'colorHex', 'colorName', 'season', 'formality',
                              'thermalWeight', 'careGuide', 'editorialNotes',
-                             'photoUri', 'styleTags', 'archived', 'updatedAt'
+                             'photoUri', 'styleTags', 'archived', 'inLaundry', 'updatedAt'
                            ])
                          );
 
-        allow delete: if isOwner(userId) && isValidId(garmentId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(garmentId);
       }
 
       // Saved Outfits subcollection
       match /outfits/{outfitId} {
-        allow get: if isOwner(userId) && isValidId(outfitId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(outfitId);
+        allow list: if isOwner(userId) && isValidId(userId);
 
         allow create: if isOwner(userId) &&
-                         isValidId(outfitId) &&
-                         incoming().keys().hasAll([
-                           'userId', 'title', 'occasion', 'garmentIds',
-                           'harmonyScore', 'harmonyType', 'weatherSummary',
-                           'stylistNote', 'wornCount', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'title', 'occasion', 'garmentIds',
-                           'harmonyScore', 'harmonyType', 'weatherSummary',
-                           'stylistNote', 'wornCount', 'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidSavedOutfit(incoming(), userId);
-
-        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
                          isValidId(outfitId) &&
                          isValidSavedOutfit(incoming(), userId) &&
+                         isServerNow(incoming().createdAt) &&
+                         isServerNow(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(outfitId) &&
+                         isValidSavedOutfit(incoming(), userId) &&
+                         isServerNow(incoming().updatedAt) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          (
-                           // Action: Record outfit worn
-                           incoming().diff(existing()).affectedKeys().hasOnly(['wornCount', 'updatedAt']) ||
+                           // Action: Record outfit worn (monotonic +1)
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['wornCount', 'updatedAt']) &&
+                             incoming().wornCount == existing().wornCount + 1
+                           ) ||
                            // Action: Edit outfit metadata
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'title', 'occasion', 'garmentIds', 'harmonyScore',
@@ -213,32 +365,31 @@ service cloud.firestore {
                            ])
                          );
 
-        allow delete: if isOwner(userId) && isValidId(outfitId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(outfitId);
       }
 
       // Atelier Notifications log subcollection
       match /notifications/{notificationId} {
-        allow get: if isOwner(userId) && isValidId(notificationId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId) && isValidId(userId);
 
         allow create: if isOwner(userId) &&
-                         isValidId(notificationId) &&
-                         incoming().keys().hasAll([
-                           'userId', 'title', 'body', 'kind', 'read', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'title', 'body', 'kind', 'read', 'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidAtelierNotification(incoming(), userId);
-
-        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
                          isValidId(notificationId) &&
                          isValidAtelierNotification(incoming(), userId) &&
+                         isServerNow(incoming().createdAt) &&
+                         isServerNow(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(notificationId) &&
+                         isValidAtelierNotification(incoming(), userId) &&
+                         isServerNow(incoming().updatedAt) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
 
-        allow delete: if isOwner(userId) && isValidId(notificationId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(notificationId);
       }
     }
   }

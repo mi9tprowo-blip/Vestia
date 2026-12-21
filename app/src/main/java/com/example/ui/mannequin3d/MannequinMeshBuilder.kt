@@ -50,6 +50,7 @@ private class MeshAccumulator {
         normals.add(nz / len)
         uvs.add(u)
         uvs.add(v)
+        check(vertexCount <= 65_535) { "Mesh exceeded 16-bit glTF index limit ($vertexCount vertices)" }
         val idx = vertexCount.toShort()
         vertexCount++
         return idx

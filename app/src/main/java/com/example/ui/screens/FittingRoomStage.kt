@@ -362,6 +362,7 @@ fun InteractiveMannequinStage(
                             .padding(6.dp)
                     )
 
+                    val stageDensity = LocalDensity.current
                     SartorialZOrder.forEach { category ->
                         val garment = layers[category] ?: return@forEach
                         val photoUri = garment.photoUri?.takeIf { it.isNotBlank() } ?: return@forEach
@@ -374,8 +375,8 @@ fun InteractiveMannequinStage(
 
                         val boxW = maxWidth * slot.widthFraction
                         val boxH = maxHeight * slot.heightFraction
-                        val baseX = stageWidthPx * slot.centerXFraction - with(LocalDensity.current) { boxW.toPx() } / 2f
-                        val baseY = stageHeightPx * slot.centerYFraction - with(LocalDensity.current) { boxH.toPx() } / 2f
+                        val baseX = stageWidthPx * slot.centerXFraction - with(stageDensity) { boxW.toPx() } / 2f
+                        val baseY = stageHeightPx * slot.centerYFraction - with(stageDensity) { boxH.toPx() } / 2f
 
                         Box(
                             modifier = Modifier

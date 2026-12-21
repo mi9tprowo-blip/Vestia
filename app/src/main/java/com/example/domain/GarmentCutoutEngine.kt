@@ -2,10 +2,12 @@ package com.example.domain
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
@@ -15,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -23,6 +26,8 @@ import kotlin.math.min
 
 private const val CUTOUT_TAG = "GarmentCutoutEngine"
 private const val MAX_DIMENSION_PX = 1024
+private const val MLKIT_TIMEOUT_MS = 25_000L
+private const val STALE_CAPTURE_MAX_AGE_MS = 24L * 3_600_000L
 private const val USER_BODY_FILENAME = "user_silhouette_stage.jpg"
 
 data class GarmentCutoutResult(
@@ -47,9 +52,22 @@ object GarmentCutoutEngine {
     }
 
     /**
-     * Decodes a gallery URI into a mutable software ARGB_8888 Bitmap safe for ML Kit and pixel trimming.
+     * Decodes a gallery/file URI into a mutable software ARGB_8888 Bitmap safe for ML Kit and pixel trimming.
+     * Always handles downsampling and EXIF orientation safely (including API 24-27).
      */
-    fun decodeSoftwareBitmap(context: Context, uri: Uri): Bitmap? {
+    suspend fun decodeSoftwareBitmapAsync(
+        context: Context,
+        uri: Uri,
+        maxSide: Int = MAX_DIMENSION_PX
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        decodeSoftwareBitmap(context, uri, maxSide)
+    }
+
+    fun decodeSoftwareBitmap(
+        context: Context,
+        uri: Uri,
+        maxSide: Int = MAX_DIMENSION_PX
+    ): Bitmap? {
         return try {
             val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -57,8 +75,8 @@ object GarmentCutoutEngine {
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     decoder.isMutableRequired = true
                     val longest = max(info.size.width, info.size.height)
-                    if (longest > MAX_DIMENSION_PX) {
-                        val scale = MAX_DIMENSION_PX.toFloat() / longest.toFloat()
+                    if (longest > maxSide) {
+                        val scale = maxSide.toFloat() / longest.toFloat()
                         decoder.setTargetSize(
                             (info.size.width * scale).toInt().coerceAtLeast(1),
                             (info.size.height * scale).toInt().coerceAtLeast(1)
@@ -66,14 +84,70 @@ object GarmentCutoutEngine {
                     }
                 }
             } else {
-                @Suppress("DEPRECATION")
-                MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                decodeSampledLegacy(context, uri, maxSide) ?: return null
             }
-            normalizeBitmap(raw)
+            val normalized = normalizeBitmap(raw, maxSide)
+            if (normalized !== raw && !raw.isRecycled) {
+                raw.recycle()
+            }
+            normalized
         } catch (e: Exception) {
             Log.e(CUTOUT_TAG, "Failed to decode URI into bitmap", e)
             null
         }
+    }
+
+    private fun decodeSampledLegacy(context: Context, uri: Uri, maxSide: Int): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+
+        var sampleSize = 1
+        val longest = max(boundsOpts.outWidth, boundsOpts.outHeight)
+        while ((longest / sampleSize) > maxSide * 2) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = true
+        }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->
+            try {
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } catch (_: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+        } ?: ExifInterface.ORIENTATION_NORMAL
+
+        return applyExifOrientation(decoded, orientation)
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            else -> return bitmap
+        }
+        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        if (rotated !== bitmap && !bitmap.isRecycled) {
+            bitmap.recycle()
+        }
+        return rotated
     }
 
     /**
@@ -87,8 +161,8 @@ object GarmentCutoutEngine {
         val cutoutsDir = File(context.filesDir, "cutouts").apply { mkdirs() }
         val token = UUID.randomUUID().toString().take(12)
         val normalized = normalizeBitmap(sourceBitmap)
+        val ownsNormalized = normalized !== sourceBitmap
 
-        // Persist normalized original so user can compare/fallback cleanly
         val origFile = File(cutoutsDir, "orig_$token.jpg")
         withContext(Dispatchers.IO) {
             FileOutputStream(origFile).use { out ->
@@ -99,24 +173,39 @@ object GarmentCutoutEngine {
 
         try {
             val inputImage = InputImage.fromBitmap(normalized, 0)
-            val result = segmenter.process(inputImage).await()
+            val result = withTimeout(MLKIT_TIMEOUT_MS) {
+                segmenter.process(inputImage).await()
+            }
             val foreground = result.foregroundBitmap
 
             if (foreground != null) {
-                val trimmed = trimTransparentBounds(foreground, paddingPx = 6)
+                val trimmed = try {
+                    trimTransparentBounds(foreground, paddingPx = 6)
+                } finally {
+                    // Recycle foreground only if trim returns null or creates a new bitmap copy later
+                }
                 if (trimmed != null) {
-                    val cutoutFile = File(cutoutsDir, "cutout_$token.png")
-                    withContext(Dispatchers.IO) {
-                        FileOutputStream(cutoutFile).use { out ->
-                            trimmed.compress(Bitmap.CompressFormat.PNG, 100, out)
-                        }
+                    if (trimmed !== foreground && !foreground.isRecycled) {
+                        foreground.recycle()
                     }
-                    return@withContext GarmentCutoutResult(
-                        cutoutUri = Uri.fromFile(cutoutFile),
-                        originalUri = originalUri,
-                        wasCutOut = true,
-                        statusNote = "Sfondo rimosso automaticamente con ML Kit on-device."
-                    )
+                    try {
+                        val cutoutFile = File(cutoutsDir, "cutout_$token.png")
+                        withContext(Dispatchers.IO) {
+                            FileOutputStream(cutoutFile).use { out ->
+                                trimmed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                            }
+                        }
+                        return@withContext GarmentCutoutResult(
+                            cutoutUri = Uri.fromFile(cutoutFile),
+                            originalUri = originalUri,
+                            wasCutOut = true,
+                            statusNote = "Sfondo rimosso automaticamente con ML Kit on-device."
+                        )
+                    } finally {
+                        if (!trimmed.isRecycled) trimmed.recycle()
+                    }
+                } else if (!foreground.isRecycled) {
+                    foreground.recycle()
                 }
             }
 
@@ -129,13 +218,17 @@ object GarmentCutoutEngine {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(CUTOUT_TAG, "ML Kit subject segmentation unavailable or failed; using original", e)
+            Log.w(CUTOUT_TAG, "ML Kit subject segmentation unavailable or timed out; using original", e)
             GarmentCutoutResult(
                 cutoutUri = originalUri,
                 originalUri = originalUri,
                 wasCutOut = false,
-                statusNote = "Modello ML Kit in preparazione tramite Play Services: foto salvata intera."
+                statusNote = "Ritaglio automatico non disponibile al momento: foto salvata intera."
             )
+        } finally {
+            if (ownsNormalized && !normalized.isRecycled) {
+                normalized.recycle()
+            }
         }
     }
 
@@ -146,15 +239,26 @@ object GarmentCutoutEngine {
     suspend fun saveEditedCutoutBitmap(
         context: Context,
         editedBitmap: Bitmap
-    ): Uri = withContext(Dispatchers.IO) {
-        val cutoutsDir = File(context.filesDir, "cutouts").apply { mkdirs() }
-        val token = UUID.randomUUID().toString().take(12)
-        val trimmed = trimTransparentBounds(editedBitmap, paddingPx = 6) ?: editedBitmap
-        val outFile = File(cutoutsDir, "cutout_edit_$token.png")
-        FileOutputStream(outFile).use { out ->
-            trimmed.compress(Bitmap.CompressFormat.PNG, 100, out)
+    ): Uri {
+        val trimmed = withContext(Dispatchers.Default) {
+            trimTransparentBounds(editedBitmap, paddingPx = 6) ?: editedBitmap
         }
-        Uri.fromFile(outFile)
+        val ownsTrimmed = trimmed !== editedBitmap
+        return withContext(Dispatchers.IO) {
+            try {
+                val cutoutsDir = File(context.filesDir, "cutouts").apply { mkdirs() }
+                val token = UUID.randomUUID().toString().take(12)
+                val outFile = File(cutoutsDir, "cutout_edit_$token.png")
+                FileOutputStream(outFile).use { out ->
+                    trimmed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                Uri.fromFile(outFile)
+            } finally {
+                if (ownsTrimmed && !trimmed.isRecycled) {
+                    trimmed.recycle()
+                }
+            }
+        }
     }
 
     /**
@@ -164,14 +268,24 @@ object GarmentCutoutEngine {
         withContext(Dispatchers.IO) {
             val atelierDir = File(context.filesDir, "atelier").apply { mkdirs() }
             val normalized = normalizeBitmap(sourceBitmap, maxSide = 1280)
-            // Use versioned file name to bust Coil cache cleanly when replaced
-            atelierDir.listFiles { f -> f.name.startsWith("body_") }?.forEach { it.delete() }
-            val outFile = File(atelierDir, "body_${System.currentTimeMillis()}_$USER_BODY_FILENAME")
-            FileOutputStream(outFile).use { out ->
-                normalized.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            val ownsNormalized = normalized !== sourceBitmap
+            try {
+                atelierDir.listFiles { f -> f.name.startsWith("body_") }?.forEach { it.delete() }
+                val outFile = File(atelierDir, "body_${System.currentTimeMillis()}_$USER_BODY_FILENAME")
+                FileOutputStream(outFile).use { out ->
+                    normalized.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                }
+                Uri.fromFile(outFile)
+            } finally {
+                if (ownsNormalized && !normalized.isRecycled) {
+                    normalized.recycle()
+                }
             }
-            Uri.fromFile(outFile)
         }
+
+    suspend fun getSavedUserBodyPhotoUriAsync(context: Context): String? = withContext(Dispatchers.IO) {
+        getSavedUserBodyPhotoUri(context)
+    }
 
     fun getSavedUserBodyPhotoUri(context: Context): String? {
         val atelierDir = File(context.filesDir, "atelier")
@@ -188,17 +302,27 @@ object GarmentCutoutEngine {
 
     /**
      * Creates a temporary FileProvider URI for zero-permission system camera capture
-     * via ActivityResultContracts.TakePicture().
+     * via ActivityResultContracts.TakePicture() and prunes stale captures older than 24h.
      */
     fun createCameraCaptureUri(context: Context): Uri {
         val captureDir = File(context.cacheDir, "camera_captures").apply { mkdirs() }
+        cleanupStaleCameraCaptures(captureDir)
         val file = File(captureDir, "capture_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.jpg")
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
+    private fun cleanupStaleCameraCaptures(captureDir: File) {
+        val cutoff = System.currentTimeMillis() - STALE_CAPTURE_MAX_AGE_MS
+        captureDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) {
+                file.delete()
+            }
+        }
+    }
+
     /**
      * Deletes locally persisted cutout/original image files when a garment is removed,
-     * keeping device storage lean even across 100+ garments.
+     * including manually edited variants (`cutout_edit_<token>.png`).
      */
     fun deleteCutoutFiles(photoUri: String?) {
         if (photoUri.isNullOrBlank()) return
@@ -208,18 +332,24 @@ object GarmentCutoutEngine {
                 val file = parsed.path?.let { File(it) } ?: return
                 if (file.exists()) file.delete()
                 val parent = file.parentFile ?: return
-                val token = file.name
-                    .removePrefix("cutout_")
-                    .removePrefix("orig_")
-                    .substringBefore(".")
+                val token = extractCutoutToken(file.name)
                 if (token.isNotBlank()) {
                     File(parent, "cutout_$token.png").takeIf { it.exists() }?.delete()
+                    File(parent, "cutout_edit_$token.png").takeIf { it.exists() }?.delete()
                     File(parent, "orig_$token.jpg").takeIf { it.exists() }?.delete()
                 }
             }
         } catch (e: Exception) {
             Log.w(CUTOUT_TAG, "Unable to delete local cutout file for $photoUri", e)
         }
+    }
+
+    internal fun extractCutoutToken(fileName: String): String {
+        return fileName
+            .removePrefix("cutout_edit_")
+            .removePrefix("cutout_")
+            .removePrefix("orig_")
+            .substringBefore(".")
     }
 
     private fun normalizeBitmap(source: Bitmap, maxSide: Int = MAX_DIMENSION_PX): Bitmap {
@@ -233,7 +363,11 @@ object GarmentCutoutEngine {
         val scale = maxSide.toFloat() / longest.toFloat()
         val targetW = (software.width * scale).toInt().coerceAtLeast(1)
         val targetH = (software.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(software, targetW, targetH, true)
+        val scaled = Bitmap.createScaledBitmap(software, targetW, targetH, true)
+        if (software !== source && software !== scaled && !software.isRecycled) {
+            software.recycle()
+        }
+        return scaled
     }
 
     /**

@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +106,7 @@ fun AddGarmentSheetContent(
     visionLoading: Boolean,
     visionError: String?,
     onAnalyzePhoto: (Bitmap) -> Unit,
+    editingGarment: com.example.model.Garment? = null,
     onSave: (
         name: String,
         category: GarmentCategory,
@@ -124,34 +126,46 @@ fun AddGarmentSheetContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isEditing = editingGarment != null
 
-    var name by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(GarmentCategory.TOP) }
-    var subcategory by remember { mutableStateOf("") }
-    var fabric by remember { mutableStateOf("Cashmere") }
-    var brand by remember { mutableStateOf("") }
-    var colorHex by remember { mutableStateOf("#1C2430") }
-    var colorName by remember { mutableStateOf("Blu Notte") }
-    var season by remember { mutableStateOf(GarmentSeason.ALL_SEASON) }
-    var formality by remember { mutableFloatStateOf(7f) }
-    var thermalWeight by remember { mutableFloatStateOf(3f) }
-    var careGuide by remember { mutableStateOf("") }
-    var editorialNotes by remember { mutableStateOf("") }
-    var selectedTags by remember { mutableStateOf<List<String>>(emptyList()) }
-    var tagsAutoAssigned by remember { mutableStateOf(false) }
+    var name by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.name ?: "") }
+    var category by rememberSaveable(editingGarment?.id) {
+        mutableStateOf(editingGarment?.let { GarmentCategory.fromRaw(it.category) } ?: GarmentCategory.TOP)
+    }
+    var subcategory by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.subcategory ?: "") }
+    var fabric by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.fabric ?: "Cashmere") }
+    var brand by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.brand ?: "") }
+    var colorHex by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.colorHex ?: "#1C2430") }
+    var colorName by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.colorName ?: "Blu Notte") }
+    var season by rememberSaveable(editingGarment?.id) {
+        mutableStateOf(editingGarment?.let { GarmentSeason.fromRaw(it.season) } ?: GarmentSeason.ALL_SEASON)
+    }
+    var formality by rememberSaveable(editingGarment?.id) {
+        mutableFloatStateOf((editingGarment?.formality ?: 7).toFloat())
+    }
+    var thermalWeight by rememberSaveable(editingGarment?.id) {
+        mutableFloatStateOf((editingGarment?.thermalWeight ?: 3).toFloat())
+    }
+    var careGuide by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.careGuide ?: "") }
+    var editorialNotes by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.editorialNotes ?: "") }
+    var selectedTags by remember(editingGarment?.id) {
+        mutableStateOf(editingGarment?.styleTags ?: emptyList())
+    }
+    var tagsAutoAssigned by remember(editingGarment?.id) { mutableStateOf(false) }
 
-    var cutoutResult by remember { mutableStateOf<GarmentCutoutResult?>(null) }
-    var useCutoutVersion by remember { mutableStateOf(true) }
+    var existingPhotoUri by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.photoUri) }
+    var cutoutResult by remember(editingGarment?.id) { mutableStateOf<GarmentCutoutResult?>(null) }
+    var useCutoutVersion by rememberSaveable(editingGarment?.id) { mutableStateOf(true) }
     var cutoutLoading by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var photoLoadError by remember { mutableStateOf<String?>(null) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val selectedPhotoUri: Uri? = when {
-        cutoutResult == null -> null
-        useCutoutVersion -> cutoutResult!!.cutoutUri
-        else -> cutoutResult!!.originalUri
+    val selectedPhotoUri: String? = when {
+        cutoutResult != null && useCutoutVersion -> cutoutResult!!.cutoutUri.toString()
+        cutoutResult != null -> cutoutResult!!.originalUri.toString()
+        else -> existingPhotoUri
     }
 
-    // Apply Gemini Vision structured draft automatically
     LaunchedEffect(visionDraft) {
         if (visionDraft != null) {
             name = visionDraft.name
@@ -173,18 +187,24 @@ fun AddGarmentSheetContent(
     val processSelectedPhoto: (Uri) -> Unit = { uri ->
         scope.launch {
             cutoutLoading = true
-            val bitmap = loadBitmapFromUri(context, uri)
+            photoLoadError = null
+            val bitmap = com.example.ui.util.loadBitmapFromUriAsync(context, uri)
             if (bitmap != null) {
-                onAnalyzePhoto(bitmap)
+                // Separate immutable copy for concurrent Gemini Vision analysis so neither task interferes
+                val analysisCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                onAnalyzePhoto(analysisCopy)
                 val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
                 cutoutResult = result
                 useCutoutVersion = result.wasCutOut
+                existingPhotoUri = result.cutoutUri.toString()
+                if (!bitmap.isRecycled) bitmap.recycle()
+            } else {
+                photoLoadError = "Impossibile leggere la foto selezionata. Riprovi con un'altra immagine."
             }
             cutoutLoading = false
         }
     }
 
-    // Zero-permission Android Photo Picker -> ML Kit On-Device Cutout + Gemini Vision
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -193,12 +213,11 @@ fun AddGarmentSheetContent(
         }
     }
 
-    // Zero-permission System Camera Capture via FileProvider -> ML Kit Cutout + Gemini Vision
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val captured = pendingCameraUri
-        pendingCameraUri = null
+        val captured = pendingCameraUriString?.let { Uri.parse(it) }
+        pendingCameraUriString = null
         if (success && captured != null) {
             processSelectedPhoto(captured)
         }
@@ -213,15 +232,22 @@ fun AddGarmentSheetContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "CATALOGAZIONE CAPO",
+            text = if (isEditing) "MODIFICA CAPO" else "CATALOGAZIONE CAPO",
             style = MaterialTheme.typography.labelMedium,
-            color = TuscanBronze
+            color = MaterialTheme.colorScheme.secondary
         )
         Text(
-            text = "Nuovo Capo in Atelier",
+            text = if (isEditing) "Aggiorna Capo in Atelier" else "Nuovo Capo in Atelier",
             style = MaterialTheme.typography.headlineMedium,
-            color = ArchitecturalInk
+            color = MaterialTheme.colorScheme.onSurface
         )
+        if (photoLoadError != null) {
+            Text(
+                text = photoLoadError!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
 
         // Photo Picker + ML Kit On-Device Cutout + Gemini Vision Card
         Surface(
@@ -327,9 +353,13 @@ fun AddGarmentSheetContent(
                 ) {
                     Button(
                         onClick = {
-                            val uri = GarmentCutoutEngine.createCameraCaptureUri(context)
-                            pendingCameraUri = uri
-                            cameraLauncher.launch(uri)
+                            try {
+                                val uri = GarmentCutoutEngine.createCameraCaptureUri(context)
+                                pendingCameraUriString = uri.toString()
+                                cameraLauncher.launch(uri)
+                            } catch (_: Exception) {
+                                photoLoadError = "Impossibile avviare la fotocamera su questo dispositivo."
+                            }
                         },
                         enabled = !visionLoading && !cutoutLoading,
                         shape = RoundedCornerShape(4.dp),
@@ -619,6 +649,14 @@ fun AddGarmentSheetContent(
             modifier = Modifier.fillMaxWidth()
         )
 
+        if (name.isBlank()) {
+            Text(
+                text = "Inserisca il nome del capo per abilitare il salvataggio.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         Button(
             onClick = {
                 onSave(
@@ -634,24 +672,32 @@ fun AddGarmentSheetContent(
                     thermalWeight.roundToInt(),
                     careGuide,
                     editorialNotes,
-                    selectedPhotoUri?.toString(),
+                    selectedPhotoUri,
                     selectedTags
                 )
             },
             enabled = name.isNotBlank() && !visionLoading && !cutoutLoading,
-            shape = RoundedCornerShape(4.dp),
+            shape = RoundedCornerShape(6.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = ArchitecturalInk,
-                contentColor = OpticalWhite
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
             ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
                 .testTag("save_garment_button")
         ) {
-            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("SALVA NELL'ARMADIO LOCALE", style = MaterialTheme.typography.labelMedium)
+            Text(
+                text = if (isEditing) "SALVA MODIFICHE CAPO" else "SALVA NELL'ARMADIO",
+                style = MaterialTheme.typography.labelMedium
+            )
         }
     }
 }

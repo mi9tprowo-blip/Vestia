@@ -21,8 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
@@ -160,20 +160,20 @@ fun LoginScreen(
                 ) {
                     AtelierFeatureRow(
                         icon = Icons.Outlined.CloudSync,
-                        title = "Accesso Google & Armadio sul Dispositivo",
-                        subtitle = "Autenticazione protetta con Google. Tutti i capi e le foto restano salvati localmente sul telefono, anche oltre 100 capi."
+                        title = "Accesso Google & Armadio Privato",
+                        subtitle = "Autenticazione protetta con Google. Tutti i capi e le foto restano salvati localmente sul dispositivo."
                     )
                     HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
                     AtelierFeatureRow(
-                        icon = Icons.Outlined.NotificationsActive,
+                        icon = Icons.Outlined.Checkroom,
                         title = "Camerino 3D & Caroselli per Categoria",
-                        subtitle = "Scorra i capi divisi per categoria e li indossi sul manichino 3D PBR con texture reali e sovrapposizione a strati."
+                        subtitle = "Scorra i capi per categoria e li indossi sul manichino 3D con texture reali e sovrapposizione a strati."
                     )
                     HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
                     AtelierFeatureRow(
                         icon = Icons.Outlined.AutoAwesome,
-                        title = "Scontorno ML Kit & Personal Stylist AI",
-                        subtitle = "Scatta o importa fino a 12 foto per scontornare i capi sul dispositivo e creare abbinamenti armoniosi."
+                        title = "Scontorno Automatico & Stylist AI",
+                        subtitle = "Scatti o importi fino a 12 foto per scontornare i capi sul dispositivo e creare abbinamenti armoniosi."
                     )
                 }
             }

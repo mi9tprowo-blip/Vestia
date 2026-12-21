@@ -1,0 +1,263 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.domain.ColorHarmonyEngine
+import com.example.model.Garment
+
+/**
+ * Returns a high-contrast foreground color (dark ink or white) over an arbitrary garment swatch color.
+ */
+fun contrastColorForHex(hex: String): Color {
+    val bg = ColorHarmonyEngine.parseHexColor(hex)
+    return if (bg.luminance() > 0.52f) Color(0xFF111111) else Color(0xFFFFFFFF)
+}
+
+/**
+ * Shared garment visual thumbnail: renders the local cutout PNG/JPG when present,
+ * otherwise a refined color-swatch studio frame with a contrast-aware icon.
+ */
+@Composable
+fun GarmentThumbnail(
+    garment: Garment,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(8.dp),
+    contentScale: ContentScale = ContentScale.Fit,
+    imagePadding: Dp = 4.dp,
+    swatchSize: Dp = 36.dp,
+    showBorder: Boolean = true
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val borderModifier = if (showBorder) {
+        Modifier.border(0.75.dp, colorScheme.outline, shape)
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(colorScheme.surfaceVariant)
+            .then(borderModifier),
+        contentAlignment = Alignment.Center
+    ) {
+        val uri = garment.photoUri
+        if (!uri.isNullOrBlank()) {
+            AsyncImage(
+                model = uri,
+                contentDescription = garment.name,
+                contentScale = contentScale,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(imagePadding)
+            )
+        } else {
+            val swatchColor = ColorHarmonyEngine.parseHexColor(garment.colorHex)
+            Box(
+                modifier = Modifier
+                    .size(swatchSize)
+                    .clip(CircleShape)
+                    .background(swatchColor)
+                    .border(0.8.dp, colorScheme.outline.copy(alpha = 0.7f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Checkroom,
+                    contentDescription = null,
+                    tint = contrastColorForHex(garment.colorHex).copy(alpha = 0.85f),
+                    modifier = Modifier.size(swatchSize * 0.5f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun VestiaCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
+    shape: Shape = RoundedCornerShape(10.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(0.85.dp, borderColor)
+    ) {
+        androidx.compose.foundation.layout.Column(content = content)
+    }
+}
+
+@Composable
+fun VestiaFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
+        },
+        leadingIcon = leadingIcon,
+        shape = RoundedCornerShape(6.dp),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = colorScheme.outline,
+            selectedBorderColor = colorScheme.primary,
+            borderWidth = 0.8.dp
+        ),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = colorScheme.surface,
+            labelColor = colorScheme.onSurfaceVariant,
+            selectedContainerColor = colorScheme.primary,
+            selectedLabelColor = colorScheme.onPrimary,
+            selectedLeadingIconColor = colorScheme.tertiary
+        ),
+        modifier = modifier.heightIn(min = 38.dp)
+    )
+}
+
+@Composable
+fun VestiaPrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(6.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colorScheme.primary,
+            contentColor = colorScheme.onPrimary,
+            disabledContainerColor = colorScheme.outline.copy(alpha = 0.65f),
+            disabledContentColor = colorScheme.onSurfaceVariant
+        ),
+        contentPadding = contentPadding,
+        modifier = modifier.heightIn(min = 48.dp),
+        content = content
+    )
+}
+
+@Composable
+fun VestiaSecondaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(0.9.dp, colorScheme.outline),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = colorScheme.onSurface
+        ),
+        contentPadding = contentPadding,
+        modifier = modifier.heightIn(min = 48.dp),
+        content = content
+    )
+}
+
+/**
+ * Reusable confirmation dialog for destructive user actions (delete garment, outfit, or calendar entry).
+ */
+@Composable
+fun VestiaConfirmDeleteDialog(
+    title: String,
+    message: String,
+    confirmLabel: String = "ELIMINA",
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colorScheme.surface,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = colorScheme.onSurface
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = confirmLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.error
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = "ANNULLA",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    )
+}

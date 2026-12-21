@@ -105,11 +105,12 @@ fun OutfitCombinationComposer(
         activeGarments.count { !it.photoUri.isNullOrBlank() }
     }
 
-    var onlyUploadedPhotos by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf<GarmentCategory?>(null) }
+    var onlyUploadedPhotos by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var selectedCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<GarmentCategory?>(null) }
     var selectedIds by remember { mutableStateOf<List<String>>(emptyList()) }
-    var title by remember { mutableStateOf("") }
-    var occasion by remember { mutableStateOf(OccasionPresets.first()) }
+    var title by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var occasion by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(OccasionPresets.first()) }
+    var limitReachedHint by remember { mutableStateOf(false) }
 
     val garmentsById = remember(activeGarments) { activeGarments.associateBy { it.id } }
     val selectedGarments = remember(selectedIds, garmentsById) {
@@ -284,12 +285,14 @@ fun OutfitCombinationComposer(
                                     garment = garment,
                                     isSelected = isSelected,
                                     onToggle = {
-                                        selectedIds = if (isSelected) {
-                                            selectedIds - garment.id
+                                        if (isSelected) {
+                                            selectedIds = selectedIds - garment.id
+                                            limitReachedHint = false
                                         } else if (selectedIds.size < MAX_COMBINATION_GARMENTS) {
-                                            selectedIds + garment.id
+                                            selectedIds = selectedIds + garment.id
+                                            limitReachedHint = false
                                         } else {
-                                            selectedIds
+                                            limitReachedHint = true
                                         }
                                     },
                                     modifier = Modifier.weight(1f)
@@ -299,6 +302,13 @@ fun OutfitCombinationComposer(
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
+                    }
+                    if (limitReachedHint) {
+                        Text(
+                            text = "Massimo $MAX_COMBINATION_GARMENTS capi per ogni combinazione.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
                 }
             }
@@ -648,6 +658,18 @@ fun SavedOutfitCombinationCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            var showDeleteConfirm by remember { mutableStateOf(false) }
+            if (showDeleteConfirm) {
+                VestiaConfirmDeleteDialog(
+                    title = "Eliminare questo outfit?",
+                    message = "La combinazione \"${outfit.title}\" verrà rimossa dall'archivio.",
+                    onConfirm = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    },
+                    onDismiss = { showDeleteConfirm = false }
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
@@ -663,18 +685,22 @@ fun SavedOutfitCombinationCard(
                         Text(
                             text = outfit.occasion.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = TuscanBronze
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Text(
                             text = "· INDOSSATO ${outfit.wornCount}X",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                     Text(
                         text = outfit.title,
                         style = MaterialTheme.typography.titleLarge,
-                        color = ArchitecturalInk
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "Armonia ${outfit.harmonyScore}% (${outfit.harmonyType}) · ${outfit.garmentIds.size} capi",
@@ -690,11 +716,11 @@ fun SavedOutfitCombinationCard(
                         Icon(
                             imageVector = Icons.Outlined.Share,
                             contentDescription = "Condividi look editoriale",
-                            tint = TuscanBronze
+                            tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                 }
-                IconButton(onClick = onDelete) {
+                IconButton(onClick = { showDeleteConfirm = true }) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "Elimina outfit",

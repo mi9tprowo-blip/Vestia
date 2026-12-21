@@ -145,7 +145,7 @@ class GeminiStylistRepository {
         weather: WeatherSnapshot?
     ): Flow<String> = flow {
         val availableGarments = AtelierCareEngine.filterAvailableForStylist(garments).take(25)
-        val restingCount = garments.count { !it.archived && AtelierCareEngine.isResting(it) }
+        val restingCount = garments.count { !it.archived && !it.inLaundry && AtelierCareEngine.isResting(it) }
         val season = ArmocromiaSeason.fromRaw(profile?.season)
         val silhouette = BodySilhouette.fromRaw(profile?.silhouette)
 
@@ -156,12 +156,12 @@ class GeminiStylistRepository {
                 val tagsPart = if (g.styleTags.isNotEmpty()) {
                     ", tag: ${g.styleTags.joinToString("/") { GarmentStyleTag.displayLabel(it) }}"
                 } else ""
-                "- ${g.name} [${GarmentCategory.fromRaw(g.category).labelIt}, ${g.fabric}, ${g.colorName} (${g.colorHex}), formalita ${g.formality}/10, peso termico ${g.thermalWeight}/5$tagsPart]"
+                "- ${g.name} [${GarmentCategory.fromRaw(g.category).labelIt}, ${g.fabric}, ${g.colorName} (${g.colorHex}), formalità ${g.formality}/10, peso termico ${g.thermalWeight}/5$tagsPart]"
             }
         }
 
         val weatherContext = weather?.let {
-            "${it.city}: ${it.temperatureC.toInt()} C, ${it.conditionDescription}. ${it.thermalAdvice}"
+            "${it.city}: ${kotlin.math.round(it.temperatureC).toInt()}°C, ${it.conditionDescription}. ${it.thermalAdvice}"
         } ?: "Meteo non disponibile."
 
         val contextBlock = """
@@ -189,7 +189,6 @@ class GeminiStylistRepository {
                     expectUser = !expectUser
                 }
             }
-            // Ensure history ends on model turn so next message is user
             if (isNotEmpty() && !expectUser) {
                 removeAt(lastIndex)
             }
@@ -202,8 +201,8 @@ class GeminiStylistRepository {
             chat.sendMessageStream(contextBlock).collect { chunk ->
                 val text = chunk.text.orEmpty()
                 if (text.isNotEmpty()) {
-                    accumulated.append(text)
-                    emit(sanitizeStylistText(accumulated.toString()))
+                    accumulated.append(sanitizeChunkText(text))
+                    emit(accumulated.toString().trim())
                 }
             }
         }
@@ -211,27 +210,33 @@ class GeminiStylistRepository {
         if (accumulated.isBlank()) {
             throw IllegalStateException("Lo Stylist AI ha restituito una risposta vuota.")
         }
+        emit(sanitizeStylistText(accumulated.toString()))
     }
 
     suspend fun analyzeGarmentPhoto(bitmap: Bitmap): GarmentVisionDraft {
         val scaled = scaleBitmapForVision(bitmap, maxSide = 1024)
-        val response = withTimeout(60_000L) {
-            garmentVisionModel.generateContent(
-                content {
-                    image(scaled)
-                    text(
-                        "Analizza questo capo d'abbigliamento per l'atelier Quiet Luxury VESTIA. " +
-                            "Restituisci il JSON richiesto con categoria, tessuto probabile, codice colore #RRGGBB compensando luci calde, " +
-                            "formalita 1-10, peso termico 1-5, guida cura, nota editoriale senza prezzi ne emoji, " +
-                            "e styleTags (da 2 a 5 etichette di stile e stagione scegliendo tra FORMAL, CASUAL, BUSINESS, EVENING, SMART_CASUAL, WINTER, SUMMER, SPRING_AUTUMN, OUTDOOR, MINIMAL)."
-                    )
-                }
-            )
+        val ownsScaled = scaled !== bitmap
+        val response = try {
+            withTimeout(60_000L) {
+                garmentVisionModel.generateContent(
+                    content {
+                        image(scaled)
+                        text(
+                            "Analizza questo capo d'abbigliamento per l'atelier Quiet Luxury VESTIA. " +
+                                "Restituisci il JSON richiesto con categoria, tessuto probabile, codice colore #RRGGBB compensando luci calde, " +
+                                "formalità 1-10, peso termico 1-5, guida cura, nota editoriale senza prezzi né emoji, " +
+                                "e styleTags (da 2 a 5 etichette di stile e stagione scegliendo tra FORMAL, CASUAL, BUSINESS, EVENING, SMART_CASUAL, WINTER, SUMMER, SPRING_AUTUMN, OUTDOOR, MINIMAL)."
+                        )
+                    }
+                )
+            }
+        } finally {
+            if (ownsScaled && !scaled.isRecycled) scaled.recycle()
         }
         val jsonText = response.text
             ?: throw IllegalStateException("Nessuna analisi ricevuta da Gemini Vision.")
         Log.d(STYLIST_TAG, "Garment vision JSON received (${jsonText.length} chars)")
-        val json = JSONObject(jsonText)
+        val json = parseJsonSafely(jsonText, "Formato analisi capo non valido.")
         val rawHex = json.optString("colorHex", "#111111").trim()
         val validHex = if (rawHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) rawHex.uppercase() else "#111111"
         val parsedSeason = GarmentSeason.fromRaw(json.optString("season", "ALL_SEASON"))
@@ -272,20 +277,25 @@ class GeminiStylistRepository {
      */
     suspend fun autoTagGarmentPhoto(bitmap: Bitmap): List<String> {
         val scaled = scaleBitmapForVision(bitmap, maxSide = 768)
-        val response = withTimeout(45_000L) {
-            garmentTaggingModel.generateContent(
-                content {
-                    image(scaled)
-                    text(
-                        "Classifica questo capo d'abbigliamento restituendo da 2 a 5 styleTags appropriati " +
-                            "(es. FORMAL o CASUAL o SMART_CASUAL o BUSINESS o EVENING, piu la stagione WINTER, SUMMER o SPRING_AUTUMN)."
-                    )
-                }
-            )
+        val ownsScaled = scaled !== bitmap
+        val response = try {
+            withTimeout(45_000L) {
+                garmentTaggingModel.generateContent(
+                    content {
+                        image(scaled)
+                        text(
+                            "Classifica questo capo d'abbigliamento restituendo da 2 a 5 styleTags appropriati " +
+                                "(es. FORMAL o CASUAL o SMART_CASUAL o BUSINESS o EVENING, più la stagione WINTER, SUMMER o SPRING_AUTUMN)."
+                        )
+                    }
+                )
+            }
+        } finally {
+            if (ownsScaled && !scaled.isRecycled) scaled.recycle()
         }
         val jsonText = response.text
-            ?: throw IllegalStateException("Nessun tag ricevuto dal modello ML.")
-        val json = JSONObject(jsonText)
+            ?: throw IllegalStateException("Nessun tag ricevuto dal modello AI.")
+        val json = parseJsonSafely(jsonText, "Formato tag AI non valido.")
         val arr = json.optJSONArray("styleTags")
         val raw = buildList {
             if (arr != null) {
@@ -304,28 +314,35 @@ class GeminiStylistRepository {
         garments: List<Garment>
     ): ShoppingVerdict {
         val scaled = scaleBitmapForVision(bitmap, maxSide = 1024)
+        val ownsScaled = scaled !== bitmap
         val season = ArmocromiaSeason.fromRaw(profile?.season)
-        val wardrobeSummary = garments.filter { !it.archived }.take(20).joinToString(", ") {
+        val available = AtelierCareEngine.filterAvailableForStylist(garments)
+            .ifEmpty { garments.filter { !it.archived && !it.inLaundry } }
+        val wardrobeSummary = available.take(20).joinToString(", ") {
             "${it.name} (${it.colorName}, ${it.fabric})"
         }.ifBlank { "Nessun capo ancora catalogato" }
 
-        val response = withTimeout(60_000L) {
-            shoppingVerdictModel.generateContent(
-                content {
-                    image(scaled)
-                    text(
-                        "Valuta questo capo fotografato in negozio per un cliente VESTIA. " +
-                            "Armocromia cliente: ${season.labelIt} (${season.subtitleIt}). " +
-                            "Guardaroba attuale: $wardrobeSummary. " +
-                            "Fornisci un verdetto editoriale (CONSIGLIATO, DA_VALUTARE o NON_NECESSARIO), " +
-                            "punteggio armonia 0-100, sintesi sartoriale senza prezzi ne emoji e fino a 3 abbinamenti."
-                    )
-                }
-            )
+        val response = try {
+            withTimeout(60_000L) {
+                shoppingVerdictModel.generateContent(
+                    content {
+                        image(scaled)
+                        text(
+                            "Valuta questo capo fotografato in negozio per un cliente VESTIA. " +
+                                "Armocromia cliente: ${season.labelIt} (${season.subtitleIt}). " +
+                                "Guardaroba attuale disponibile: $wardrobeSummary. " +
+                                "Fornisci un verdetto editoriale (CONSIGLIATO, DA_VALUTARE o NON_NECESSARIO), " +
+                                "punteggio armonia 0-100, sintesi sartoriale senza prezzi né emoji e fino a 3 abbinamenti."
+                        )
+                    }
+                )
+            }
+        } finally {
+            if (ownsScaled && !scaled.isRecycled) scaled.recycle()
         }
         val jsonText = response.text
             ?: throw IllegalStateException("Nessun verdetto ricevuto da Gemini Vision.")
-        val json = JSONObject(jsonText)
+        val json = parseJsonSafely(jsonText, "Formato verdetto AI non valido.")
         val pairingsArray = json.optJSONArray("pairings")
         val pairings = buildList {
             if (pairingsArray != null) {
@@ -344,7 +361,19 @@ class GeminiStylistRepository {
         )
     }
 
+    private fun parseJsonSafely(raw: String, errorMessage: String): JSONObject {
+        return try {
+            JSONObject(raw)
+        } catch (e: org.json.JSONException) {
+            Log.w(STYLIST_TAG, "Malformed JSON from Gemini model", e)
+            throw IllegalStateException(errorMessage, e)
+        }
+    }
+
     companion object {
+        private fun sanitizeChunkText(chunk: String): String =
+            chunk.replace("*", "").replace("`", "")
+
         fun sanitizeStylistText(raw: String): String {
             return raw
                 .replace("***", "")

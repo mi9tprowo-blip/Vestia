@@ -11,6 +11,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 private const val WEATHER_TAG = "VestiaWeather"
+private const val MAX_WEATHER_BODY_BYTES = 128 * 1024
 
 data class AtelierCity(val name: String, val lat: Double, val lon: Double)
 
@@ -25,14 +26,11 @@ val SupportedAtelierCities = listOf(
 )
 
 class WeatherService(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient = sharedHttpClient
 ) {
     suspend fun fetchWeatherForCity(cityName: String): WeatherSnapshot = withContext(Dispatchers.IO) {
         val city = SupportedAtelierCities.firstOrNull {
-            it.name.equals(cityName, ignoreCase = true)
+            it.name.equals(cityName.trim(), ignoreCase = true)
         } ?: SupportedAtelierCities.first()
 
         val url = "https://api.open-meteo.com/v1/forecast" +
@@ -45,30 +43,45 @@ class WeatherService(
                 if (!response.isSuccessful) {
                     throw IllegalStateException("Open-Meteo HTTP ${response.code}")
                 }
-                val body = response.body?.string() ?: throw IllegalStateException("Empty weather body")
+                val bodySource = response.body?.source() ?: throw IllegalStateException("Empty weather body")
+                bodySource.request((MAX_WEATHER_BODY_BYTES + 1).toLong())
+                val bytesToRead = minOf(bodySource.buffer.size, MAX_WEATHER_BODY_BYTES.toLong())
+                if (bytesToRead <= 0L) throw IllegalStateException("Empty weather body")
+                val body = bodySource.buffer.readUtf8(bytesToRead)
                 val current = JSONObject(body).getJSONObject("current")
                 val temp = current.getDouble("temperature_2m")
                 val code = current.optInt("weather_code", 0)
-                buildSnapshot(city.name, temp, code)
+                buildSnapshot(city.name, temp, code, isFallback = false)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(WEATHER_TAG, "Falling back to seasonal baseline for ${city.name}: ${e.message}")
-            buildSnapshot(city.name, 14.0, 2)
+            buildSnapshot(city.name, 14.0, 2, isFallback = true)
         }
     }
 
-    private fun buildSnapshot(cityName: String, temp: Double, wmoCode: Int): WeatherSnapshot {
-        val isRainy = wmoCode in 51..67 || wmoCode in 80..99
-        val isCold = temp <= 12.0
+    private fun buildSnapshot(
+        cityName: String,
+        temp: Double,
+        wmoCode: Int,
+        isFallback: Boolean
+    ): WeatherSnapshot {
+        val isSnowy = wmoCode in 71..77 || wmoCode in 85..86
+        val isRainy = wmoCode in 51..67 || wmoCode in 80..82 || wmoCode in 95..99
+        val isCold = temp <= 12.0 || isSnowy
         val isHot = temp >= 25.0
-        val description = wmoCodeToItalian(wmoCode)
+        val description = if (isFallback) {
+            "Stima offline (${wmoCodeToItalian(wmoCode).lowercase()})"
+        } else {
+            wmoCodeToItalian(wmoCode)
+        }
         val thermalAdvice = when {
+            isSnowy -> "Neve o gelo: privilegiare cappotto pesante, maglieria in lana e calzature resistenti all'acqua."
             isRainy && isCold -> "Pioggia e freddo: privilegiare capospalla strutturato e lana vergine."
             isRainy -> "Precipitazioni previste: preferire gabardine, trench e calzature in pelle protetta."
             isCold -> "Temperatura rigida: stratificazione in cashmere, lana merino e capospalla termico."
-            isHot -> "Clima caldo: scegliere lino delave, popeline leggero e silhouette traspiranti."
+            isHot -> "Clima caldo: scegliere lino delavé, popeline leggero e silhouette traspiranti."
             else -> "Clima temperato: ideale per blazer sfoderati, maglieria fine e tessuti quattro stagioni."
         }
         return WeatherSnapshot(
@@ -77,8 +90,9 @@ class WeatherService(
             conditionDescription = description,
             isCold = isCold,
             isHot = isHot,
-            isRainy = isRainy,
-            thermalAdvice = thermalAdvice
+            isRainy = isRainy || isSnowy,
+            thermalAdvice = thermalAdvice,
+            isFallback = isFallback
         )
     }
 
@@ -88,10 +102,24 @@ class WeatherService(
         3 -> "Cielo coperto"
         45, 48 -> "Foschia o nebbia"
         51, 53, 55 -> "Pioviggine leggera"
+        56, 57 -> "Pioviggine gelata"
         61, 63, 65 -> "Pioggia"
-        71, 73, 75 -> "Neve"
+        66, 67 -> "Pioggia gelata"
+        71, 73, 75, 77 -> "Neve"
         80, 81, 82 -> "Rovesci intermittenti"
+        85, 86 -> "Rovesci di neve"
         95, 96, 99 -> "Temporale"
         else -> "Variabile"
+    }
+
+    companion object {
+        private val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .writeTimeout(10, TimeUnit.SECONDS)
+                .callTimeout(15, TimeUnit.SECONDS)
+                .build()
+        }
     }
 }

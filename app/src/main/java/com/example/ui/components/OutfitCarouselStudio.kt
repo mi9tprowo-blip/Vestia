@@ -35,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -91,8 +93,8 @@ fun CategoryCarouselDeck(
     onPickGalleryPhotoForCategory: (GarmentCategory) -> Unit,
     onAttachCutoutForGarment: (Garment) -> Unit
 ) {
-    val activeGarments = garments.filter { !it.archived && !it.inLaundry }
-    val laundryCount = garments.count { !it.archived && it.inLaundry }
+    val activeGarments = remember(garments) { garments.filter { !it.archived && !it.inLaundry } }
+    val laundryCount = remember(garments) { garments.count { !it.archived && it.inLaundry } }
 
     Column(
         modifier = Modifier
@@ -109,13 +111,13 @@ fun CategoryCarouselDeck(
                 Text(
                     text = "CAROSELLI PER CATEGORIA",
                     style = MaterialTheme.typography.labelMedium,
-                    color = TuscanBronze
+                    color = MaterialTheme.colorScheme.secondary
                 )
                 Text(
                     text = if (laundryCount > 0) {
-                        "Scorri per abbinare sul manichino ($laundryCount capi in lavanderia esclusi)"
+                        "Scorra per abbinare sul manichino ($laundryCount capi in lavanderia esclusi)"
                     } else {
-                        "Scorri da destra a sinistra per abbinare i capi sul manichino"
+                        "Scorra da destra a sinistra per abbinare i capi sul manichino"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -124,8 +126,8 @@ fun CategoryCarouselDeck(
         }
 
         CarouselCategoryOrder.forEach { category ->
-            val categoryItems = activeGarments.filter {
-                GarmentCategory.fromRaw(it.category) == category
+            val categoryItems = remember(activeGarments, category) {
+                activeGarments.filter { GarmentCategory.fromRaw(it.category) == category }
             }
             CategorySwipeCarouselRow(
                 category = category,
@@ -151,15 +153,17 @@ private fun CategorySwipeCarouselRow(
     onAttachCutoutForGarment: (Garment) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val currentSelectedId by androidx.compose.runtime.rememberUpdatedState(selectedGarment?.id)
+    val currentOnSelected by androidx.compose.runtime.rememberUpdatedState(onGarmentSelected)
 
-    // Page 0 = "Nessuno" (allows wearing T-shirt without Coat, or removing Accessories cleanly)
-    // Pages 1..N = Garments in this category
     val totalPages = garments.size + 1
-    val targetPageForSelection = if (selectedGarment == null) {
-        0
-    } else {
-        val idx = garments.indexOfFirst { it.id == selectedGarment.id }
-        if (idx >= 0) idx + 1 else 0
+    val targetPageForSelection = remember(selectedGarment?.id, garments) {
+        if (selectedGarment == null) {
+            0
+        } else {
+            val idx = garments.indexOfFirst { it.id == selectedGarment.id }
+            if (idx >= 0) idx + 1 else 0
+        }
     }
 
     val pagerState = rememberPagerState(
@@ -167,7 +171,6 @@ private fun CategorySwipeCarouselRow(
         pageCount = { totalPages }
     )
 
-    // External state -> Pager sync (e.g., when "Genera Outfit" runs or a new photo is added)
     LaunchedEffect(targetPageForSelection, totalPages) {
         val clamped = targetPageForSelection.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
         if (pagerState.currentPage != clamped) {
@@ -175,14 +178,13 @@ private fun CategorySwipeCarouselRow(
         }
     }
 
-    // User swipe -> External state sync (updates the mannequin smoothly as user settles on a garment)
     LaunchedEffect(pagerState, garments) {
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .collect { settled ->
                 val chosen = if (settled <= 0) null else garments.getOrNull(settled - 1)
-                if (chosen?.id != selectedGarment?.id) {
-                    onGarmentSelected(chosen)
+                if (chosen?.id != currentSelectedId) {
+                    currentOnSelected(chosen)
                 }
             }
     }
@@ -256,13 +258,9 @@ private fun CategorySwipeCarouselRow(
                             border = BorderStroke(0.8.dp, PaleGoldHairline)
                         ) {
                             Text(
-                                text = if (pagerState.currentPage == 0) {
-                                    "0/${garments.size}"
-                                } else {
-                                    "${pagerState.currentPage}/${garments.size}"
-                                },
+                                text = "${pagerState.currentPage}/${garments.size}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ArchitecturalInk,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
@@ -399,17 +397,19 @@ private fun CategorySwipeCarouselRow(
                                     onClick = { scope.launch { pagerState.animateScrollToPage(0) } }
                                 )
                             } else {
-                                val garment = garments[page - 1]
-                                CarouselGarmentCard(
-                                    garment = garment,
-                                    isSelected = pagerState.currentPage == page,
-                                    onClick = {
-                                        if (pagerState.currentPage != page) {
-                                            scope.launch { pagerState.animateScrollToPage(page) }
-                                        }
-                                    },
-                                    onReplacePhoto = { onAttachCutoutForGarment(garment) }
-                                )
+                                val garment = garments.getOrNull(page - 1)
+                                if (garment != null) {
+                                    CarouselGarmentCard(
+                                        garment = garment,
+                                        isSelected = pagerState.currentPage == page,
+                                        onClick = {
+                                            if (pagerState.currentPage != page) {
+                                                scope.launch { pagerState.animateScrollToPage(page) }
+                                            }
+                                        },
+                                        onReplacePhoto = { onAttachCutoutForGarment(garment) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -490,7 +490,8 @@ private fun CarouselGarmentCard(
     onReplacePhoto: () -> Unit
 ) {
     val hasPhoto = !garment.photoUri.isNullOrBlank()
-    val resting = AtelierCareEngine.isResting(garment)
+    val resting = remember(garment.lastWornAt, garment.fabric) { AtelierCareEngine.isResting(garment) }
+    val colorScheme = MaterialTheme.colorScheme
 
     Surface(
         modifier = Modifier
@@ -498,10 +499,10 @@ private fun CarouselGarmentCard(
             .clickable(onClick = onClick)
             .testTag("carousel_card_${garment.id}"),
         shape = RoundedCornerShape(6.dp),
-        color = if (isSelected) ChampagneMist else WarmAlabaster,
+        color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
         border = BorderStroke(
             width = if (isSelected) 1.6.dp else 0.9.dp,
-            color = if (isSelected) TuscanBronze else PaleGoldHairline
+            color = if (isSelected) colorScheme.secondary else colorScheme.outline
         )
     ) {
         Row(
@@ -511,13 +512,12 @@ private fun CarouselGarmentCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Left: Real ML Kit Cutout Preview OR Editorial Color Medallion
             Box(
                 modifier = Modifier
                     .size(92.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(OpticalWhite)
-                    .border(0.8.dp, PaleGoldHairline, RoundedCornerShape(6.dp)),
+                    .background(colorScheme.surface)
+                    .border(0.8.dp, colorScheme.outline, RoundedCornerShape(6.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (hasPhoto) {
@@ -539,13 +539,13 @@ private fun CarouselGarmentCard(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(ColorHarmonyEngine.parseHexColor(garment.colorHex))
-                                .border(1.2.dp, ChampagneGold, CircleShape),
+                                .border(1.2.dp, colorScheme.tertiary, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Checkroom,
                                 contentDescription = null,
-                                tint = OpticalWhite.copy(alpha = 0.85f),
+                                tint = contrastColorForHex(garment.colorHex).copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -553,7 +553,7 @@ private fun CarouselGarmentCard(
                         Text(
                             text = garment.colorName,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 4.dp)
@@ -562,7 +562,6 @@ private fun CarouselGarmentCard(
                 }
             }
 
-            // Right: Editorial Details + Quick Cutout Photo Button
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -570,14 +569,14 @@ private fun CarouselGarmentCard(
                 Text(
                     text = garment.name,
                     style = MaterialTheme.typography.titleSmall,
-                    color = ArchitecturalInk,
+                    color = colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = garment.fabric,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -588,25 +587,26 @@ private fun CarouselGarmentCard(
                     Text(
                         text = if (resting) "IN RIPOSO" else if (hasPhoto) "FOTO REALE" else "FORM. ${garment.formality}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (resting) CoutureCrimson else if (hasPhoto) AtelierSage else TuscanBronze
+                        color = if (resting) colorScheme.error else if (hasPhoto) AtelierSage else colorScheme.secondary
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = OpticalWhite,
-                        border = BorderStroke(0.8.dp, PaleGoldHairline),
+                        color = colorScheme.surface,
+                        border = BorderStroke(0.8.dp, colorScheme.outline),
                         modifier = Modifier
+                            .size(34.dp)
                             .clickable(onClick = onReplacePhoto)
                             .testTag("carousel_cutout_${garment.id}")
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentCut,
-                            contentDescription = "Aggiorna foto scontornata",
-                            tint = TuscanBronze,
-                            modifier = Modifier
-                                .padding(5.dp)
-                                .size(13.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCut,
+                                contentDescription = "Aggiorna foto scontornata",
+                                tint = colorScheme.secondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

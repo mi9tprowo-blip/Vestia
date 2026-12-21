@@ -26,7 +26,9 @@ object ColorHarmonyEngine {
     fun parseHexColor(hex: String, fallback: Color = Color(0xFF111111)): Color {
         return try {
             val clean = hex.trim().removePrefix("#")
-            if (clean.length != 6) return fallback
+            if (clean.length != 6 || !clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                return fallback
+            }
             val rgb = clean.toLong(16)
             Color((0xFF000000L or rgb).toInt())
         } catch (_: Exception) {
@@ -127,7 +129,7 @@ object ColorHarmonyEngine {
         val termC = dCp / sc
         val termH = dHp / sh
 
-        return sqrt(termL * termL + termC * termC + termH * termH + rt * termC * termH)
+        return sqrt((termL * termL + termC * termC + termH * termH + rt * termC * termH).coerceAtLeast(0.0))
     }
 
     fun isNeutral(lab: LabColor): Boolean {

@@ -9,7 +9,7 @@
 -keep class com.google.android.filament.** { *; }
 -dontwarn com.google.android.filament.**
 
-# --- Vestia Domain Models (Firestore toObject reflection & JSON serialization) ---
+# --- Vestia Domain Models (Firestore toObject reflection & enum entries) ---
 -keep class com.example.model.** { *; }
 
 # --- Room SQLite Database & Generated DAOs ---
@@ -33,20 +33,5 @@
 -keep class com.google.android.gms.internal.mlkit_** { *; }
 -dontwarn com.google.mlkit.**
 
-# --- Kotlinx Serialization & Coroutines ---
--keepattributes *Annotation*, InnerClasses
--dontnote kotlinx.serialization.AnnotationsKt
--keepclassmembers class kotlinx.serialization.json.** {
-    *** Companion;
-}
--keepclasseswithmembers class kotlinx.serialization.json.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
--keep,includedescriptorclasses class com.example.**$$serializer { *; }
--keepclassmembers class com.example.** {
-    *** Companion;
-}
--keepclasseswithmembers class com.example.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
+# --- Coroutines ---
 -dontwarn kotlinx.coroutines.**

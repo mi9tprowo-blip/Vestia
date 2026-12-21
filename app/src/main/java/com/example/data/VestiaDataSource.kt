@@ -64,6 +64,24 @@ interface VestiaDataSource {
         styleTags: List<String> = emptyList()
     ): Result<String>
 
+    suspend fun updateGarment(
+        garmentId: String,
+        name: String,
+        category: GarmentCategory,
+        subcategory: String,
+        fabric: String,
+        brand: String,
+        colorHex: String,
+        colorName: String,
+        season: GarmentSeason,
+        formality: Int,
+        thermalWeight: Int,
+        careGuide: String,
+        editorialNotes: String,
+        photoUri: String?,
+        styleTags: List<String>
+    ): Result<Unit>
+
     suspend fun recordGarmentWorn(garmentId: String): Result<Unit>
     suspend fun recordOutfitWorn(garmentIds: List<String>, outfitId: String? = null): Result<Unit>
     suspend fun updateGarmentPhoto(
@@ -404,6 +422,47 @@ class LocalPreviewVestiaRepository(
         )
         localGarmentDao.insertGarment(entity)
         return Result.success(id)
+    }
+
+    override suspend fun updateGarment(
+        garmentId: String,
+        name: String,
+        category: GarmentCategory,
+        subcategory: String,
+        fabric: String,
+        brand: String,
+        colorHex: String,
+        colorName: String,
+        season: GarmentSeason,
+        formality: Int,
+        thermalWeight: Int,
+        careGuide: String,
+        editorialNotes: String,
+        photoUri: String?,
+        styleTags: List<String>
+    ): Result<Unit> {
+        val cleanName = name.trim().take(100)
+        require(cleanName.isNotEmpty()) { "Inserire il nome del capo." }
+        localGarmentDao.updateGarmentMetadata(
+            garmentId = garmentId,
+            userId = previewUid,
+            name = cleanName,
+            category = category.name,
+            subcategory = subcategory.trim().take(60),
+            fabric = fabric.trim().ifBlank { "Cotone Egiziano" }.take(60),
+            brand = brand.trim().take(60),
+            colorHex = colorHex.trim().uppercase().take(7),
+            colorName = colorName.trim().ifBlank { "Neutro" }.take(40),
+            season = season.name,
+            formality = formality.coerceIn(1, 10),
+            thermalWeight = thermalWeight.coerceIn(1, 5),
+            careGuide = careGuide.trim().take(300),
+            editorialNotes = editorialNotes.trim().take(400),
+            photoUri = photoUri?.trim()?.take(500)?.takeIf { it.isNotBlank() },
+            styleTagsCsv = GarmentStyleTag.normalize(styleTags).joinToString(","),
+            nowMillis = System.currentTimeMillis()
+        )
+        return Result.success(Unit)
     }
 
     override suspend fun recordGarmentWorn(garmentId: String): Result<Unit> {

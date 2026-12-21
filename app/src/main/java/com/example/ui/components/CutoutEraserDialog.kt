@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -19,28 +18,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,42 +43,42 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.ui.theme.ArchitecturalInk
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.OpticalWhite
-import com.example.ui.theme.PaleGoldHairline
-import com.example.ui.theme.TuscanBronze
-import com.example.ui.theme.WarmAlabaster
+import com.example.ui.util.loadBitmapFromUriAsync
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 private data class EraseStroke(
-    val points: List<Pair<Float, Float>>, // normalized bitmap pixel coordinates
+    val points: List<Pair<Float, Float>>,
     val radiusPx: Float
 )
 
 /**
- * Full-screen interactive touch eraser to clean up any residual hanger, shadow, or background edge
- * left by automatic ML Kit cutout segmentation. Supports Undo and adjustable brush sizes.
+ * Full-screen interactive touch eraser to refine residual background edges left by
+ * automatic cutout segmentation. Decodes with EXIF & downsampling on Dispatchers.IO,
+ * handles failures cleanly, caches the checkerboard, and supports Undo.
  */
 @Composable
 fun CutoutEraserDialog(
@@ -93,51 +88,78 @@ fun CutoutEraserDialog(
     onSaveEditedBitmap: (Bitmap) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
+
     var baseBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var workingBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var displayImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var loadError by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
-    var brushRadiusBitmapPx by remember { mutableFloatStateOf(28f) }
+    var brushRadiusBitmapPx by remember { mutableFloatStateOf(30f) } // Matches "Medio" chip
     var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
     val strokes = remember { mutableStateListOf<EraseStroke>() }
     var activePoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
 
-    LaunchedEffect(photoUri) {
-        val loaded = withContext(Dispatchers.IO) {
-            try {
-                val parsed = Uri.parse(photoUri)
-                val decoded = if (parsed.scheme == "file" && parsed.path != null) {
-                    val f = File(parsed.path!!)
-                    if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
-                } else {
-                    context.contentResolver.openInputStream(parsed)?.use {
-                        BitmapFactory.decodeStream(it)
-                    }
-                }
-                decoded?.copy(Bitmap.Config.ARGB_8888, true)
-            } catch (_: Exception) {
-                null
-            }
-        }
-        baseBitmap = loaded
-        workingBitmap = loaded?.copy(Bitmap.Config.ARGB_8888, true)
-        revision++
-    }
-
-    fun rebuildWorkingBitmap() {
-        val src = baseBitmap ?: return
-        val copy = src.copy(Bitmap.Config.ARGB_8888, true)
-        val c = Canvas(copy)
-        val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val erasePaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        strokes.forEach { stroke ->
-            drawStrokeOnCanvas(c, stroke, erasePaint)
+    }
+
+    LaunchedEffect(photoUri) {
+        loadError = false
+        val loaded = loadBitmapFromUriAsync(context, Uri.parse(photoUri), maxSide = 1024)
+        if (loaded == null) {
+            loadError = true
+            return@LaunchedEffect
         }
-        workingBitmap = copy
+        val mutableCopy = withContext(Dispatchers.Default) {
+            loaded.copy(Bitmap.Config.ARGB_8888, true)
+        }
+        baseBitmap = loaded
+        workingBitmap = mutableCopy
+        displayImage = mutableCopy.asImageBitmap()
         revision++
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            baseBitmap?.takeIf { !it.isRecycled }?.recycle()
+            workingBitmap?.takeIf { !it.isRecycled }?.recycle()
+        }
+    }
+
+    fun rebuildWorkingBitmapAsync() {
+        val src = baseBitmap ?: return
+        val snapshot = strokes.toList()
+        scope.launch {
+            val rebuilt = withContext(Dispatchers.Default) {
+                val copy = src.copy(Bitmap.Config.ARGB_8888, true)
+                val c = Canvas(copy)
+                val localPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                snapshot.forEach { stroke ->
+                    drawStrokeOnCanvas(c, stroke, localPaint)
+                }
+                copy
+            }
+            val old = workingBitmap
+            workingBitmap = rebuilt
+            displayImage = rebuilt.asImageBitmap()
+            revision++
+            if (old != null && old !== rebuilt && !old.isRecycled) {
+                old.recycle()
+            }
+        }
     }
 
     Dialog(
@@ -148,9 +170,9 @@ fun CutoutEraserDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(14.dp),
-            shape = RoundedCornerShape(10.dp),
-            color = OpticalWhite,
-            border = BorderStroke(1.dp, PaleGoldHairline)
+            shape = RoundedCornerShape(12.dp),
+            color = colorScheme.surface,
+            border = BorderStroke(1.dp, colorScheme.outline)
         ) {
             Column(
                 modifier = Modifier
@@ -158,7 +180,6 @@ fun CutoutEraserDialog(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -168,39 +189,51 @@ fun CutoutEraserDialog(
                         Text(
                             text = "RITOCCO SCONTORNO MANUALE",
                             style = MaterialTheme.typography.labelSmall,
-                            color = TuscanBronze
+                            color = colorScheme.secondary
                         )
                         Text(
                             text = garmentName,
                             style = MaterialTheme.typography.titleLarge,
-                            color = ArchitecturalInk,
-                            maxLines = 1
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Chiudi", tint = ArchitecturalInk)
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "Chiudi",
+                            tint = colorScheme.onSurface
+                        )
                     }
                 }
 
                 Text(
-                    text = "Passa il dito sullo sfondo o sulla gruccia per cancellare le imperfezioni.",
+                    text = "Passi il dito sullo sfondo o sulla gruccia per rimuovere eventuali imperfezioni.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant
                 )
 
-                // Interactive Checkerboard + Editable Bitmap Canvas
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .background(WarmAlabaster, RoundedCornerShape(8.dp))
+                        .background(colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
                         .onSizeChanged { canvasSize = it }
                         .pointerInput(workingBitmap, brushRadiusBitmapPx) {
                             detectDragGestures(
                                 onDragStart = { offset ->
                                     val bmp = workingBitmap ?: return@detectDragGestures
-                                    val mapped = mapCanvasToBitmap(offset, canvasSize, bmp) ?: return@detectDragGestures
+                                    val mapped = mapCanvasToBitmap(offset, canvasSize, bmp)
+                                        ?: return@detectDragGestures
                                     activePoints = listOf(mapped)
+                                    // Draw initial dot immediately so single taps match Undo/rebuild rendering
+                                    val c = Canvas(bmp)
+                                    erasePaint.style = Paint.Style.FILL
+                                    c.drawCircle(mapped.first, mapped.second, brushRadiusBitmapPx, erasePaint)
+                                    erasePaint.style = Paint.Style.STROKE
+                                    displayImage = bmp.asImageBitmap()
+                                    revision++
                                 },
                                 onDrag = { change, _ ->
                                     val bmp = workingBitmap ?: return@detectDragGestures
@@ -210,13 +243,9 @@ fun CutoutEraserDialog(
                                     activePoints = activePoints + mapped
                                     if (prev != null) {
                                         val c = Canvas(bmp)
-                                        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-                                            style = Paint.Style.STROKE
-                                            strokeCap = Paint.Cap.ROUND
-                                            strokeWidth = brushRadiusBitmapPx * 2f
-                                        }
-                                        c.drawLine(prev.first, prev.second, mapped.first, mapped.second, p)
+                                        erasePaint.strokeWidth = brushRadiusBitmapPx * 2f
+                                        c.drawLine(prev.first, prev.second, mapped.first, mapped.second, erasePaint)
+                                        displayImage = bmp.asImageBitmap()
                                         revision++
                                     }
                                 },
@@ -228,52 +257,75 @@ fun CutoutEraserDialog(
                                 },
                                 onDragCancel = {
                                     activePoints = emptyList()
-                                    rebuildWorkingBitmap()
+                                    rebuildWorkingBitmapAsync()
                                 }
                             )
                         }
                         .testTag("cutout_eraser_canvas"),
                     contentAlignment = Alignment.Center
                 ) {
-                    val bmp = workingBitmap
-                    if (bmp == null) {
-                        CircularProgressIndicator(color = TuscanBronze)
-                    } else {
-                        val imageBmp = remember(bmp, revision) { bmp.asImageBitmap() }
-                        ComposeCanvas(modifier = Modifier.fillMaxSize()) {
-                            // Subtle atelier checkerboard showing transparent areas
-                            val tile = 18.dp.toPx()
-                            val cols = (size.width / tile).toInt() + 1
-                            val rows = (size.height / tile).toInt() + 1
-                            for (r in 0..rows) {
-                                for (c in 0..cols) {
-                                    val isEven = (r + c) % 2 == 0
-                                    drawRect(
-                                        color = if (isEven) Color(0xFFF3EFE6) else Color(0xFFE5DDD0),
-                                        topLeft = Offset(c * tile, r * tile),
-                                        size = Size(tile, tile)
-                                    )
-                                }
+                    when {
+                        loadError -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BrokenImage,
+                                    contentDescription = null,
+                                    tint = colorScheme.error,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = "Impossibile caricare l'immagine per il ritocco manuale.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
                             }
-
-                            val scale = min(
-                                size.width / imageBmp.width.toFloat(),
-                                size.height / imageBmp.height.toFloat()
-                            )
-                            val dstW = (imageBmp.width * scale).roundToInt()
-                            val dstH = (imageBmp.height * scale).roundToInt()
-                            val dstX = ((size.width - dstW) / 2f).roundToInt()
-                            val dstY = ((size.height - dstH) / 2f).roundToInt()
-                            drawImage(
-                                image = imageBmp,
-                                dstOffset = IntOffset(dstX, dstY),
-                                dstSize = IntSize(dstW, dstH)
-                            )
+                        }
+                        displayImage == null -> {
+                            CircularProgressIndicator(color = colorScheme.secondary)
+                        }
+                        else -> {
+                            val imageBmp = displayImage!!
+                            val evenColor = colorScheme.surfaceVariant
+                            val oddColor = colorScheme.outline.copy(alpha = 0.45f)
+                            val checkerTick = revision
+                            ComposeCanvas(modifier = Modifier.fillMaxSize()) {
+                                // Reference revision cleanly so Compose redraws on stroke updates
+                                val _redraw = checkerTick
+                                val tile = 18.dp.toPx()
+                                val cols = (size.width / tile).toInt() + 1
+                                val rows = (size.height / tile).toInt() + 1
+                                for (r in 0..rows) {
+                                    for (c in 0..cols) {
+                                        drawRect(
+                                            color = if ((r + c) % 2 == 0) evenColor else oddColor,
+                                            topLeft = Offset(c * tile, r * tile),
+                                            size = Size(tile, tile)
+                                        )
+                                    }
+                                }
+                                val scale = min(
+                                    size.width / imageBmp.width.toFloat(),
+                                    size.height / imageBmp.height.toFloat()
+                                )
+                                val dstW = (imageBmp.width * scale).roundToInt()
+                                val dstH = (imageBmp.height * scale).roundToInt()
+                                val dstX = ((size.width - dstW) / 2f).roundToInt()
+                                val dstY = ((size.height - dstH) / 2f).roundToInt()
+                                drawImage(
+                                    image = imageBmp,
+                                    dstOffset = IntOffset(dstX, dstY),
+                                    dstSize = IntSize(dstW, dstH)
+                                )
+                            }
                         }
                     }
                 }
 
-                // Brush Size & Undo Controls
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -285,68 +337,61 @@ fun CutoutEraserDialog(
                             30f to "Medio",
                             48f to "Ampio"
                         ).forEach { (radius, label) ->
-                            FilterChip(
+                            VestiaFilterChip(
                                 selected = brushRadiusBitmapPx == radius,
                                 onClick = { brushRadiusBitmapPx = radius },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ArchitecturalInk,
-                                    selectedLabelColor = OpticalWhite,
-                                    containerColor = WarmAlabaster
-                                )
+                                label = label
                             )
                         }
                     }
-                    OutlinedButton(
+                    VestiaSecondaryButton(
                         onClick = {
                             if (strokes.isNotEmpty()) {
                                 strokes.removeAt(strokes.lastIndex)
-                                rebuildWorkingBitmap()
+                                rebuildWorkingBitmapAsync()
                             }
                         },
-                        enabled = strokes.isNotEmpty(),
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, PaleGoldHairline),
-                        modifier = Modifier.height(40.dp)
+                        enabled = strokes.isNotEmpty() && !isSaving,
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(
                             Icons.AutoMirrored.Outlined.Undo,
-                            contentDescription = "Annulla tratto",
-                            tint = ArchitecturalInk,
+                            contentDescription = "Annulla ultimo tratto",
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("ANNULLA", style = MaterialTheme.typography.labelSmall, color = ArchitecturalInk)
+                        Text("ANNULLA", style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
-                // Save Button
-                Button(
+                VestiaPrimaryButton(
                     onClick = {
-                        val finalBmp = workingBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                        if (finalBmp != null) {
+                        val bmp = workingBitmap ?: return@VestiaPrimaryButton
+                        if (isSaving) return@VestiaPrimaryButton
+                        isSaving = true
+                        scope.launch {
+                            val finalBmp = withContext(Dispatchers.Default) {
+                                bmp.copy(Bitmap.Config.ARGB_8888, false)
+                            }
                             onSaveEditedBitmap(finalBmp)
                         }
                     },
-                    enabled = workingBitmap != null,
-                    shape = RoundedCornerShape(4.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ArchitecturalInk,
-                        contentColor = OpticalWhite
-                    ),
+                    enabled = workingBitmap != null && !isSaving,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
                         .testTag("save_edited_cutout_button")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Check,
                         contentDescription = null,
-                        tint = ChampagneGold,
+                        tint = colorScheme.tertiary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("SALVA RITAGLIO PULITO", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        if (isSaving) "SALVATAGGIO..." else "SALVA RITAGLIO PULITO",
+                        style = MaterialTheme.typography.labelMedium
+                    )
                 }
             }
         }

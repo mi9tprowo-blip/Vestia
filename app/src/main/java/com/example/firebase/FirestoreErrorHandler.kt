@@ -1,6 +1,7 @@
 package com.example.firebase
 
 import android.util.Log
+import com.example.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -26,25 +27,33 @@ fun handleFirestoreError(
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val auth = FirebaseAuth.getInstance()
-    val currentUser = auth.currentUser
+    val errorCode = (rootError as? FirebaseFirestoreException)?.code?.name ?: "UNKNOWN"
 
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
-        }
-    } ?: emptyList()
+    // Avoid leaking user PII (uid, email, provider emails) in release logs.
+    if (!BuildConfig.DEBUG) {
+        val summary = JSONObject().apply {
+            put("code", errorCode)
+            put("operationType", operationType.value)
+        }.toString()
+        Log.e("FirestoreError", "Firestore operation failed: $summary")
+        return summary
+    }
+
+    val currentUser = try {
+        FirebaseAuth.getInstance().currentUser
+    } catch (_: IllegalStateException) {
+        null
+    }
+
+    val providerIds = currentUser?.providerData?.map { it.providerId } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
+        put("authenticated", currentUser != null)
+        put("providerIds", JSONArray(providerIds))
     }
 
     val errorInfoJson = JSONObject().apply {
+        put("code", errorCode)
         put("error", rootError.message ?: rootError.toString())
         put("operationType", operationType.value)
         put("path", path)

@@ -10,14 +10,18 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
+import android.text.TextPaint
+import android.text.TextUtils
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.example.model.Garment
 import com.example.model.GarmentCategory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.max
 import kotlin.math.min
 
 private const val SHARE_TAG = "OutfitShareCard"
@@ -36,9 +40,10 @@ object OutfitShareCardGenerator {
         harmonyType: String,
         garments: List<Garment>
     ): Result<Unit> {
-        val cardFile = withContext(Dispatchers.IO) {
+        val cardResult = withContext(Dispatchers.IO) {
+            var bmp: Bitmap? = null
             try {
-                val bmp = renderLookCardBitmap(
+                bmp = renderLookCardBitmap(
                     title = title.ifBlank { "Composizione Atelier" },
                     occasion = occasion.ifBlank { "Quotidiano Sartoriale" },
                     harmonyScore = harmonyScore,
@@ -46,19 +51,25 @@ object OutfitShareCardGenerator {
                     garments = garments.take(6)
                 )
                 val shareDir = File(context.cacheDir, "shared_looks").apply { mkdirs() }
-                // Clean old cached share cards
                 shareDir.listFiles()?.forEach { it.delete() }
                 val outFile = File(shareDir, "vestia_look_${System.currentTimeMillis()}.png")
                 FileOutputStream(outFile).use { fos ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
                 }
-                bmp.recycle()
-                outFile
+                Result.success(outFile)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(SHARE_TAG, "Failed generating shareable look card", e)
-                null
+                Result.failure(e)
+            } finally {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
             }
-        } ?: return Result.failure(IllegalStateException("Impossibile generare la scheda look."))
+        }
+
+        val cardFile = cardResult.getOrElse { err ->
+            return Result.failure(err)
+        }
 
         return try {
             val contentUri = FileProvider.getUriForFile(
@@ -80,6 +91,8 @@ object OutfitShareCardGenerator {
             }
             context.startActivity(chooser)
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(SHARE_TAG, "Unable to launch Android share sheet", e)
             Result.failure(e)
@@ -98,10 +111,8 @@ object OutfitShareCardGenerator {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
-        // Warm Alabaster studio backdrop
         canvas.drawColor(Color.parseColor("#F5F1E8"))
 
-        // Architectural inner frame
         val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = Color.parseColor("#D8C7A8")
@@ -109,8 +120,7 @@ object OutfitShareCardGenerator {
         }
         canvas.drawRoundRect(RectF(42f, 42f, width - 42f, height - 42f), 18f, 18f, framePaint)
 
-        // Editorial Header
-        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#8A6B3D")
             textSize = 26f
             letterSpacing = 0.28f
@@ -118,29 +128,28 @@ object OutfitShareCardGenerator {
         }
         canvas.drawText("VESTIA ATELIER • LOOKBOOK", 84f, 118f, brandPaint)
 
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1A1918")
-            textSize = 54f
+            textSize = 52f
             typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
         }
-        canvas.drawText(title.take(30), 84f, 186f, titlePaint)
+        val ellipsizedTitle = ellipsize(title, titlePaint, width - 168f)
+        canvas.drawText(ellipsizedTitle, 84f, 186f, titlePaint)
 
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#6B645C")
-            textSize = 28f
+            textSize = 27f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
-        canvas.drawText(
+        val headerSub = ellipsize(
             "${occasion.uppercase()}  •  ARMONIA $harmonyScore% ($harmonyType)",
-            84f,
-            234f,
-            subPaint
+            subPaint,
+            width - 168f
         )
+        canvas.drawText(headerSub, 84f, 234f, subPaint)
 
-        // Hairline divider
         canvas.drawLine(84f, 266f, width - 84f, 266f, framePaint)
 
-        // 2-Column Editorial Garment Grid
         val cols = 2
         val gap = 28f
         val gridLeft = 84f
@@ -154,21 +163,27 @@ object OutfitShareCardGenerator {
             style = Paint.Style.FILL
             color = Color.parseColor("#FFFFFF")
         }
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#8A6B3D")
             textSize = 20f
             letterSpacing = 0.12f
         }
-        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1A1918")
             textSize = 24f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        val fabricPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val fabricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#6B645C")
             textSize = 21f
             typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         }
+        val colorLabelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#6B645C")
+            textSize = 20f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val bitmapFilterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
         garments.forEachIndexed { idx, garment ->
             val col = idx % cols
@@ -180,25 +195,27 @@ object OutfitShareCardGenerator {
             canvas.drawRoundRect(rect, 12f, 12f, cardBgPaint)
             canvas.drawRoundRect(rect, 12f, 12f, framePaint)
 
-            // Draw real garment cutout photo or architectural color swatch on the left
             val visualRect = RectF(left + 18f, top + 18f, left + 168f, top + cellH - 18f)
-            val photoBmp = loadLocalGarmentBitmap(garment.photoUri)
+            val photoBmp = loadLocalGarmentBitmap(garment.photoUri, targetSize = 320)
             if (photoBmp != null) {
-                val scale = min(
-                    visualRect.width() / photoBmp.width.toFloat(),
-                    visualRect.height() / photoBmp.height.toFloat()
-                )
-                val dw = photoBmp.width * scale
-                val dh = photoBmp.height * scale
-                val dx = visualRect.centerX() - dw / 2f
-                val dy = visualRect.centerY() - dh / 2f
-                canvas.drawBitmap(
-                    photoBmp,
-                    null,
-                    RectF(dx, dy, dx + dw, dy + dh),
-                    Paint(Paint.FILTER_BITMAP_FLAG)
-                )
-                photoBmp.recycle()
+                try {
+                    val scale = min(
+                        visualRect.width() / photoBmp.width.toFloat(),
+                        visualRect.height() / photoBmp.height.toFloat()
+                    )
+                    val dw = photoBmp.width * scale
+                    val dh = photoBmp.height * scale
+                    val dx = visualRect.centerX() - dw / 2f
+                    val dy = visualRect.centerY() - dh / 2f
+                    canvas.drawBitmap(
+                        photoBmp,
+                        null,
+                        RectF(dx, dy, dx + dw, dy + dh),
+                        bitmapFilterPaint
+                    )
+                } finally {
+                    if (!photoBmp.isRecycled) photoBmp.recycle()
+                }
             } else {
                 val swatchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
@@ -209,16 +226,16 @@ object OutfitShareCardGenerator {
             }
 
             val textX = left + 186f
+            val maxTextW = (left + cellW - textX - 18f).coerceAtLeast(60f)
             val catLabel = GarmentCategory.fromRaw(garment.category).labelIt.uppercase()
-            canvas.drawText(catLabel, textX, top + 68f, labelPaint)
-            canvas.drawText(garment.name.take(18), textX, top + 108f, namePaint)
-            canvas.drawText(garment.fabric.take(22), textX, top + 144f, fabricPaint)
-            canvas.drawText(garment.colorName.take(20), textX, top + 180f, subPaint.apply { textSize = 20f })
+            canvas.drawText(ellipsize(catLabel, labelPaint, maxTextW), textX, top + 68f, labelPaint)
+            canvas.drawText(ellipsize(garment.name, namePaint, maxTextW), textX, top + 108f, namePaint)
+            canvas.drawText(ellipsize(garment.fabric, fabricPaint, maxTextW), textX, top + 144f, fabricPaint)
+            canvas.drawText(ellipsize(garment.colorName, colorLabelPaint, maxTextW), textX, top + 180f, colorLabelPaint)
         }
 
-        // Bottom Palette Strip
         val footerY = height - 96f
-        val paletteLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val paletteLabel = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#8A6B3D")
             textSize = 22f
             letterSpacing = 0.16f
@@ -237,18 +254,28 @@ object OutfitShareCardGenerator {
         return bmp
     }
 
-    private fun loadLocalGarmentBitmap(photoUri: String?): Bitmap? {
+    private fun ellipsize(text: String, paint: TextPaint, maxWidth: Float): String =
+        TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString()
+
+    private fun loadLocalGarmentBitmap(photoUri: String?, targetSize: Int): Bitmap? {
         if (photoUri.isNullOrBlank()) return null
         return try {
             val parsed = Uri.parse(photoUri)
             if (parsed.scheme == "file" && parsed.path != null) {
                 val f = File(parsed.path!!)
                 if (f.exists()) {
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(f.absolutePath, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+                    var sample = 1
+                    val longest = max(bounds.outWidth, bounds.outHeight)
+                    while ((longest / sample) > targetSize * 2) sample *= 2
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
                     BitmapFactory.decodeFile(f.absolutePath, opts)
                 } else null
             } else null
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(SHARE_TAG, "Unable to decode garment photo for share card: $photoUri", e)
             null
         }
     }

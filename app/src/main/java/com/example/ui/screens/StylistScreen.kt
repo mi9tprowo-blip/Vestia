@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,16 +80,23 @@ fun StylistScreen(
     onEvaluateInStorePhoto: (Bitmap) -> Unit
 ) {
     val context = LocalContext.current
-    var inputText by remember { mutableStateOf("") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var inputText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var photoDecodeError by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
     val shoppingPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val bitmap = loadBitmapFromUri(context, uri)
-            if (bitmap != null) {
-                onEvaluateInStorePhoto(bitmap)
+            scope.launch {
+                photoDecodeError = null
+                val bitmap = com.example.ui.util.loadBitmapFromUriAsync(context, uri)
+                if (bitmap != null) {
+                    onEvaluateInStorePhoto(bitmap)
+                } else {
+                    photoDecodeError = "Impossibile leggere la foto selezionata. Riprovi con un'altra immagine."
+                }
             }
         }
     }
@@ -161,18 +169,19 @@ fun StylistScreen(
                 StylistMessageBubble(message = msg)
             }
 
-            if (errorMessage != null) {
-                item {
+            val activeError = photoDecodeError ?: errorMessage
+            if (activeError != null) {
+                item(key = "stylist_error_banner") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(6.dp),
-                        color = CoutureCrimson.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, CoutureCrimson.copy(alpha = 0.35f))
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
                     ) {
                         Text(
-                            text = errorMessage,
+                            text = activeError,
                             style = MaterialTheme.typography.bodySmall,
-                            color = CoutureCrimson,
+                            color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
@@ -226,9 +235,11 @@ fun StylistScreen(
                     .weight(1f)
                     .testTag("stylist_message_input")
             )
+            val canSend = inputText.isNotBlank() && !isLoading
             Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = if (inputText.isNotBlank() && !isLoading) ArchitecturalInk else PaleGoldHairline,
+                shape = RoundedCornerShape(6.dp),
+                color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                border = if (canSend) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.size(48.dp)
             ) {
                 IconButton(
@@ -237,20 +248,24 @@ fun StylistScreen(
                         inputText = ""
                         onSendMessage(toSend)
                     },
-                    enabled = inputText.isNotBlank() && !isLoading,
+                    enabled = canSend,
                     modifier = Modifier.testTag("stylist_send_button")
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = ChampagneGold,
+                            color = MaterialTheme.colorScheme.secondary,
                             strokeWidth = 2.dp
                         )
                     } else {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.Send,
                             contentDescription = "Invia messaggio",
-                            tint = OpticalWhite
+                            tint = if (canSend) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            }
                         )
                     }
                 }

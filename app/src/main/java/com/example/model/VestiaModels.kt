@@ -250,7 +250,8 @@ data class WeatherSnapshot(
     val isCold: Boolean,
     val isHot: Boolean,
     val isRainy: Boolean,
-    val thermalAdvice: String
+    val thermalAdvice: String,
+    val isFallback: Boolean = false
 )
 
 data class DailyLookRecommendation(

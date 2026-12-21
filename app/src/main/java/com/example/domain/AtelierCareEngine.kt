@@ -23,7 +23,7 @@ object AtelierCareEngine {
     )
 
     private val delicateFibers24h = listOf(
-        "seta", "silk", "lino", "linen", "merino", "lana merino", "raso"
+        "seta", "silk", "lino", "linen", "merino", "lana merino", "lana", "raso"
     )
 
     fun requiredRestHours(fabric: String): Int {
@@ -146,13 +146,13 @@ object AtelierCareEngine {
         val lookTitle = when {
             weather.isRainy -> "Eleganza Impermeabile"
             weather.isCold -> "Stratificazione Invernale"
-            weather.isHot -> "Essenzialita Estiva"
+            weather.isHot -> "Essenzialità Estiva"
             avgFormality >= 7 -> "Rigore Sartoriale"
             else -> "Equilibrio Quotidiano"
         }
 
         val fabricsSummary = selected.map { it.fabric }.distinct().take(3).joinToString(", ")
-        val rationale = "Selezione basata su ${weather.city} (${weather.temperatureC.toInt()} C, ${weather.conditionDescription.lowercase()}) " +
+        val rationale = "Selezione basata su ${weather.city} (${weather.temperatureC.roundToInt()}°C, ${weather.conditionDescription.lowercase()}) " +
             "con fibre $fabricsSummary e armonia ${harmony.harmonyType.lowercase()}."
 
         return DailyLookRecommendation(
@@ -363,10 +363,12 @@ object AtelierCareEngine {
             .take(8)
 
         val colorPalette = active
-            .groupBy { it.colorName.trim().ifBlank { "Neutro" } }
-            .map { (name, items) ->
+            .groupBy { it.colorName.trim().ifBlank { "Neutro" }.lowercase() }
+            .map { (_, items) ->
+                val displayName = items.first().colorName.trim().ifBlank { "Neutro" }
+                    .replaceFirstChar { it.uppercase() }
                 ColorBucketStat(
-                    colorName = name,
+                    colorName = displayName,
                     colorHex = items.first().colorHex,
                     count = items.size,
                     fraction = if (total == 0) 0f else items.size.toFloat() / total.toFloat()
@@ -464,17 +466,22 @@ object AtelierCareEngine {
         capsule.addAll(acc)
 
         val harmony = ColorHarmonyEngine.evaluateOutfitHarmony(capsule.map { it.colorHex })
-        val combinations = max(
-            1,
-            max(1, tops.size) * max(1, bottoms.size) * max(1, outer.size + 1)
-        )
+        val combinations = if (tops.isEmpty() || bottoms.isEmpty()) {
+            0
+        } else {
+            tops.size * bottoms.size * max(1, outer.size + 1)
+        }
         val advice = buildString {
-            append("${destination} (${weather.temperatureC.toInt()}°C, ${weather.conditionDescription.lowercase()}): ")
+            append("${destination} (${weather.temperatureC.roundToInt()}°C, ${weather.conditionDescription.lowercase()}): ")
             if (weather.isRainy) append("incluso capospalla protettivo per pioggia. ")
             else if (weather.isCold) append("privilegiate fibre termiche per stratificazione. ")
             else if (weather.isHot) append("capi leggeri e traspiranti per il clima caldo. ")
-            else append("capsule versatile quattro stagioni ad alta abbinabilità. ")
-            append("${capsule.size} capi generano fino a $combinations look completi.")
+            else append("capsula versatile quattro stagioni ad alta abbinabilità. ")
+            if (combinations > 0) {
+                append("${capsule.size} capi generano fino a $combinations look completi.")
+            } else {
+                append("${capsule.size} capi selezionati (aggiunga almeno un top e un bottom per stimare i look completi).")
+            }
         }
 
         return PackingCapsuleResult(
