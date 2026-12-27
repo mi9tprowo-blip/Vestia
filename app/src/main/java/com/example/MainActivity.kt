@@ -2,11 +2,17 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -22,6 +28,7 @@ import com.example.notifications.VestiaNotificationManager
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.VestiaAppScaffold
 import com.example.ui.theme.VestiaTheme
+import com.example.ui.theme.VestiaThemeMode
 import com.example.viewmodel.VestiaViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -39,15 +46,42 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            VestiaTheme(darkTheme = false) {
-                VestiaRootApp()
+            var themeMode by remember { mutableStateOf(VestiaThemeMode.load(this)) }
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (themeMode) {
+                VestiaThemeMode.LIGHT -> false
+                VestiaThemeMode.DARK -> true
+                VestiaThemeMode.SYSTEM -> systemDark
+            }
+            SideEffect {
+                val style = if (useDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            VestiaTheme(darkTheme = useDark) {
+                VestiaRootApp(
+                    themeMode = themeMode,
+                    onThemeModeChange = { nextMode ->
+                        themeMode = nextMode
+                        VestiaThemeMode.save(this, nextMode)
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun VestiaRootApp() {
+private fun VestiaRootApp(
+    themeMode: VestiaThemeMode,
+    onThemeModeChange: (VestiaThemeMode) -> Unit
+) {
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(
         initialValue = auth.currentUser
@@ -89,7 +123,9 @@ private fun VestiaRootApp() {
             VestiaAppScaffold(
                 viewModel = viewModel,
                 userDisplayName = displayName,
-                userEmail = email
+                userEmail = email,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange
             )
         }
     } else {

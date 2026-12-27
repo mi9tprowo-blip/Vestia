@@ -301,17 +301,21 @@ fun WardrobeAnalyticsSheetContent(
 @Composable
 private fun InsightKpiBox(label: String, value: String, modifier: Modifier = Modifier) {
     val colorScheme = MaterialTheme.colorScheme
-    VestiaCard(modifier = modifier, shape = RoundedCornerShape(8.dp)) {
+    androidx.compose.material3.Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = colorScheme.surfaceVariant
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp, horizontal = 4.dp),
+                .padding(vertical = 12.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 value,
-                style = MaterialTheme.typography.titleLarge,
+                style = com.example.ui.theme.EditorialKpiStyle,
                 color = colorScheme.onSurface,
                 maxLines = 1
             )

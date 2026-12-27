@@ -63,12 +63,8 @@ import com.example.firebase.onGoogleSignInClicked
 import com.example.ui.components.PrivacyPolicySheetContent
 import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ChampagneMist
 import com.example.ui.theme.EditorialItalicStyle
-import com.example.ui.theme.OpticalWhite
-import com.example.ui.theme.PaleGoldHairline
 import com.example.ui.theme.TuscanBronze
-import com.example.ui.theme.WarmAlabaster
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +74,7 @@ fun LoginScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val colorScheme = MaterialTheme.colorScheme
 
     var isLoading by remember { mutableStateOf(false) }
     var isAutoSigningIn by remember { mutableStateOf(true) }
@@ -105,182 +102,194 @@ fun LoginScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(OpticalWhite, WarmAlabaster, ChampagneMist)
+                    colors = listOf(
+                        colorScheme.surface,
+                        colorScheme.background,
+                        colorScheme.primaryContainer
+                    )
                 )
             )
             .safeDrawingPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(horizontal = 28.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 440.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Bespoke Didone Monogram Emblem
-            VestiaMonogramCrest(modifier = Modifier.size(84.dp))
+            VestiaMonogramCrest(modifier = Modifier.size(88.dp))
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "VESTIA",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = MaterialTheme.colorScheme.onBackground
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 40.sp,
+                        letterSpacing = 6.sp
+                    ),
+                    color = colorScheme.onBackground
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.width(24.dp),
+                        color = colorScheme.tertiary,
+                        thickness = 0.8.dp
+                    )
+                    Text(
+                        text = "Atelier digitale",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colorScheme.secondary
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.width(24.dp),
+                        color = colorScheme.tertiary,
+                        thickness = 0.8.dp
+                    )
+                }
                 Text(
-                    text = "ATELIER DIGITALE PRIVATO",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TuscanBronze
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Il guardaroba intelligente che valorizza fibre nobili, armonia cromatica CIELAB e cura sartoriale quotidiana.",
-                    style = EditorialItalicStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp)
+                    text = "Il tuo armadio, ordinato e intelligente.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
 
-            // Editorial Pillar Card
-            Surface(
+            // Open editorial pillar list framed by hairline rules (minimal copy)
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                color = OpticalWhite,
-                border = BorderStroke(1.dp, PaleGoldHairline)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    AtelierFeatureRow(
-                        icon = Icons.Outlined.CloudSync,
-                        title = "Accesso Google & Armadio Privato",
-                        subtitle = "Autenticazione protetta con Google. Tutti i capi e le foto restano salvati localmente sul dispositivo."
-                    )
-                    HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
-                    AtelierFeatureRow(
-                        icon = Icons.Outlined.Checkroom,
-                        title = "Camerino 3D & Caroselli per Categoria",
-                        subtitle = "Scorra i capi per categoria e li indossi sul manichino 3D con texture reali e sovrapposizione a strati."
-                    )
-                    HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
-                    AtelierFeatureRow(
-                        icon = Icons.Outlined.AutoAwesome,
-                        title = "Scontorno Automatico & Stylist AI",
-                        subtitle = "Scatti o importi fino a 12 foto per scontornare i capi sul dispositivo e creare abbinamenti armoniosi."
-                    )
-                }
+                HorizontalDivider(color = colorScheme.outline, thickness = 0.75.dp)
+                AtelierFeatureRow(
+                    icon = Icons.Outlined.CloudSync,
+                    title = "Armadio privato",
+                    subtitle = "Foto e capi solo sul telefono."
+                )
+                HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.65f), thickness = 0.6.dp)
+                AtelierFeatureRow(
+                    icon = Icons.Outlined.Checkroom,
+                    title = "Camerino 3D",
+                    subtitle = "Abbina capi per categoria."
+                )
+                HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.65f), thickness = 0.6.dp)
+                AtelierFeatureRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "Stylist AI",
+                    subtitle = "Scontorno rapido e consigli."
+                )
+                HorizontalDivider(color = colorScheme.outline, thickness = 0.75.dp)
             }
 
             if (errorMessage != null) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                    shape = RoundedCornerShape(8.dp),
+                    color = colorScheme.error.copy(alpha = 0.08f),
+                    border = BorderStroke(0.8.dp, colorScheme.error.copy(alpha = 0.35f))
                 ) {
                     Text(
                         text = errorMessage ?: "",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = colorScheme.error,
                         modifier = Modifier.padding(12.dp)
                     )
                 }
             }
 
-            // Sole production authentication gate: Google Sign-In via Credential Manager
-            Button(
-                onClick = {
-                    errorMessage = null
-                    isLoading = true
-                    onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {
-                            isLoading = false
-                            onAuthSuccess()
-                        },
-                        onAuthError = { msg ->
-                            isLoading = false
-                            errorMessage = msg
-                        },
-                        scope = scope,
-                        onAuthCancelled = {
-                            isLoading = false
-                        }
-                    )
-                },
-                enabled = !isLoading && !isAutoSigningIn,
-                shape = RoundedCornerShape(4.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ArchitecturalInk,
-                    contentColor = OpticalWhite
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("google_sign_in_button")
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (isLoading || isAutoSigningIn) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = ChampagneGold,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = if (isAutoSigningIn) "VERIFICA SESSIONE..." else "ACCESSO IN CORSO...",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.VerifiedUser,
-                        contentDescription = null,
-                        tint = ChampagneGold,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "ACCEDI CON GOOGLE",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 1.6.sp
+                // Sole production authentication gate: Google Sign-In via Credential Manager
+                Button(
+                    onClick = {
+                        errorMessage = null
+                        isLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isLoading = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isLoading = false
+                                errorMessage = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = {
+                                isLoading = false
+                            }
                         )
+                    },
+                    enabled = !isLoading && !isAutoSigningIn,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("google_sign_in_button")
+                ) {
+                    if (isLoading || isAutoSigningIn) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = colorScheme.onPrimary,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = if (isAutoSigningIn) "Verifica..." else "Accesso...",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.VerifiedUser,
+                            contentDescription = null,
+                            tint = colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Accedi con Google",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+
+                TextButton(
+                    onClick = { showPrivacySheet = true },
+                    modifier = Modifier.testTag("login_privacy_policy_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Policy,
+                        contentDescription = null,
+                        tint = colorScheme.secondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Privacy e sicurezza",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colorScheme.secondary
                     )
                 }
             }
-
-            TextButton(
-                onClick = { showPrivacySheet = true },
-                modifier = Modifier.testTag("login_privacy_policy_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Policy,
-                    contentDescription = null,
-                    tint = TuscanBronze,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "INFORMATIVA PRIVACY & SICUREZZA DATI",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TuscanBronze
-                )
-            }
-
-            Text(
-                text = "Acceda con il suo Account Google per personalizzare il profilo. Tutti i vestiti e le foto restano salvati in locale sul dispositivo.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 12.dp)
-            )
         }
     }
 
@@ -289,7 +298,7 @@ fun LoginScreen(
         ModalBottomSheet(
             onDismissRequest = { showPrivacySheet = false },
             sheetState = sheetState,
-            containerColor = OpticalWhite
+            containerColor = colorScheme.surface
         ) {
             PrivacyPolicySheetContent()
         }

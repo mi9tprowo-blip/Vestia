@@ -1,22 +1,28 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Checkroom
@@ -30,16 +36,15 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -47,7 +52,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -61,10 +65,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.firebase.deleteFirebaseAccountAndSignOut
@@ -79,13 +86,9 @@ import com.example.ui.components.OutfitCalendarSheetContent
 import com.example.ui.components.PackingCapsuleSheetContent
 import com.example.ui.components.PrivacyPolicySheetContent
 import com.example.ui.components.WardrobeAnalyticsSheetContent
-import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.AtelierSage
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ChampagneMist
-import com.example.ui.theme.OpticalWhite
-import com.example.ui.theme.PaleGoldHairline
-import com.example.ui.theme.TuscanBronze
+import com.example.ui.theme.EditorialMastheadStyle
+import com.example.ui.theme.VestiaThemeMode
 import com.example.viewmodel.VestiaViewModel
 import kotlinx.coroutines.launch
 
@@ -106,6 +109,8 @@ fun VestiaAppScaffold(
     viewModel: VestiaViewModel,
     userDisplayName: String,
     userEmail: String?,
+    themeMode: VestiaThemeMode = VestiaThemeMode.LIGHT,
+    onThemeModeChange: (VestiaThemeMode) -> Unit = {},
     onExitPreviewMode: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -184,7 +189,7 @@ fun VestiaAppScaffold(
         Row(modifier = Modifier.fillMaxSize()) {
             if (useRail) {
                 NavigationRail(
-                    containerColor = OpticalWhite,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxHeight()
                 ) {
                     VestiaTab.entries.forEach { tab ->
@@ -198,11 +203,16 @@ fun VestiaAppScaffold(
                                     contentDescription = tab.labelIt
                                 )
                             },
-                            label = { Text(tab.labelIt, style = MaterialTheme.typography.labelSmall) },
+                            label = {
+                                Text(
+                                    text = tab.labelIt.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = ArchitecturalInk,
-                                selectedTextColor = ArchitecturalInk,
-                                indicatorColor = ChampagneMist,
+                                selectedIconColor = MaterialTheme.colorScheme.onBackground,
+                                selectedTextColor = MaterialTheme.colorScheme.onBackground,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
                             modifier = Modifier.testTag("nav_rail_${tab.name.lowercase()}")
@@ -213,42 +223,38 @@ fun VestiaAppScaffold(
 
             Scaffold(
                 modifier = Modifier.weight(1f),
-                containerColor = OpticalWhite,
+                containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 topBar = {
-                    Column {
-                        TopAppBar(
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = OpticalWhite,
-                                titleContentColor = ArchitecturalInk
+                    Column(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
+                        CenterAlignedTopAppBar(
+                            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                                titleContentColor = MaterialTheme.colorScheme.onBackground
                             ),
-                            title = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            navigationIcon = {
+                                // Subtle private-sync status dot balancing the right bell icon
+                                Box(
+                                    modifier = Modifier
+                                        .padding(start = 16.dp)
+                                        .size(36.dp),
+                                    contentAlignment = Alignment.CenterStart
                                 ) {
-                                    Text(
-                                        text = "VESTIA",
-                                        style = MaterialTheme.typography.headlineLarge
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(AtelierSage)
                                     )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(AtelierSage)
-                                        )
-                                        Text(
-                                            text = if (viewModel.isPreviewMode) "LOCALE" else "GOOGLE • LOCALE",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary
-                                        )
-                                    }
                                 }
+                            },
+                            title = {
+                                Text(
+                                    text = "VESTIA",
+                                    style = EditorialMastheadStyle,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
                             },
                             actions = {
                                 IconButton(
@@ -270,13 +276,16 @@ fun VestiaAppScaffold(
                                         Icon(
                                             imageVector = Icons.Outlined.Notifications,
                                             contentDescription = "Notifiche e Profilo Atelier",
-                                            tint = MaterialTheme.colorScheme.onSurface
+                                            tint = MaterialTheme.colorScheme.onBackground
                                         )
                                     }
                                 }
                             }
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.8.dp)
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                            thickness = 0.6.dp
+                        )
                     }
                 },
                 floatingActionButton = {
@@ -287,62 +296,42 @@ fun VestiaAppScaffold(
                                 showAddGarmentSheet = true
                             },
                             containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.tertiary,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.testTag("fab_add_garment")
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            shape = CircleShape,
+                            elevation = FloatingActionButtonDefaults.elevation(
+                                defaultElevation = 4.dp,
+                                pressedElevation = 6.dp
+                            ),
+                            modifier = Modifier
+                                .size(56.dp)
+                                .testTag("fab_add_garment")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Add,
-                                contentDescription = "Cataloga nuovo capo"
+                                contentDescription = "Cataloga nuovo capo",
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
                 },
                 bottomBar = {
                     if (!useRail) {
-                        Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.8.dp)
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            ) {
-                                VestiaTab.entries.forEach { tab ->
-                                    val selected = currentTab == tab
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { currentTab = tab },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = tab.labelIt
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tab.labelIt.uppercase(),
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = ArchitecturalInk,
-                                            selectedTextColor = ArchitecturalInk,
-                                            indicatorColor = ChampagneMist,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                                    )
-                                }
-                            }
-                        }
+                        VestiaEditorialBottomBar(
+                            currentTab = currentTab,
+                            onSelectTab = { currentTab = it }
+                        )
                     }
                 }
             ) { innerPadding ->
-                Box(
+                Crossfade(
+                    targetState = currentTab,
+                    animationSpec = tween(durationMillis = 220),
+                    label = "vestia_tab_crossfade",
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                ) {
-                    when (currentTab) {
+                ) { tab ->
+                    when (tab) {
                         VestiaTab.WARDROBE -> WardrobeScreen(
                             garmentsState = garmentsState,
                             weather = weather,
@@ -482,6 +471,8 @@ fun VestiaAppScaffold(
                             userEmail = userEmail,
                             userDisplayName = profile?.displayName ?: userDisplayName,
                             isPreviewMode = viewModel.isPreviewMode,
+                            themeMode = themeMode,
+                            onThemeModeChange = onThemeModeChange,
                             profileState = profileState,
                             notificationsState = notificationsState,
                             onUpdateSeason = { viewModel.updateProfileSettings(season = it) },
@@ -635,7 +626,7 @@ fun VestiaAppScaffold(
         ModalBottomSheet(
             onDismissRequest = { showCalendarSheet = false },
             sheetState = calSheetState,
-            containerColor = OpticalWhite
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             OutfitCalendarSheetContent(
                 entries = calendarEntries,
@@ -666,7 +657,7 @@ fun VestiaAppScaffold(
         ModalBottomSheet(
             onDismissRequest = { showPackingSheet = false },
             sheetState = packSheetState,
-            containerColor = OpticalWhite
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             PackingCapsuleSheetContent(
                 defaultCity = profile?.city ?: "Milano",
@@ -689,7 +680,7 @@ fun VestiaAppScaffold(
         ModalBottomSheet(
             onDismissRequest = { showAnalyticsSheet = false },
             sheetState = analyticsSheetState,
-            containerColor = OpticalWhite
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             WardrobeAnalyticsSheetContent(
                 insights = wardrobeInsights,
@@ -707,9 +698,90 @@ fun VestiaAppScaffold(
         ModalBottomSheet(
             onDismissRequest = { showPrivacySheet = false },
             sheetState = privacySheetState,
-            containerColor = OpticalWhite
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             PrivacyPolicySheetContent()
+        }
+    }
+}
+
+/**
+ * Quiet-luxury architectural bottom navigation bar inspired by Indyx, COS, and Net-a-Porter:
+ * crisp hairline top rule, generous breathing room, and a delicate champagne-gold active bar
+ * instead of a bulky Material pill blob.
+ */
+@Composable
+private fun VestiaEditorialBottomBar(
+    currentTab: VestiaTab,
+    onSelectTab: (VestiaTab) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colorScheme.surface)
+    ) {
+        HorizontalDivider(
+            color = colorScheme.outline.copy(alpha = 0.75f),
+            thickness = 0.6.dp
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(66.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            VestiaTab.entries.forEach { tab ->
+                val selected = currentTab == tab
+                val contentColor = if (selected) {
+                    colorScheme.onSurface
+                } else {
+                    colorScheme.onSurfaceVariant
+                }
+                val interactionSource = remember { MutableInteractionSource() }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onSelectTab(tab) }
+                        )
+                        .testTag("nav_tab_${tab.name.lowercase()}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = tab.labelIt,
+                        tint = contentColor,
+                        modifier = Modifier.size(23.dp)
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = tab.labelIt,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            letterSpacing = 0.2.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = contentColor,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(if (selected) 20.dp else 0.dp)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) colorScheme.secondary else Color.Transparent)
+                    )
+                }
+            }
         }
     }
 }

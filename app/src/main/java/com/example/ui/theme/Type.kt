@@ -26,116 +26,132 @@ val InterFamily = FontFamily(
 val VestiaTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = BodoniModaFamily,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Medium,
         fontSize = 36.sp,
         lineHeight = 42.sp,
-        letterSpacing = 3.5.sp
+        letterSpacing = 2.8.sp
     ),
     displayMedium = TextStyle(
         fontFamily = BodoniModaFamily,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Medium,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = 1.2.sp
+        letterSpacing = 0.6.sp
     ),
     displaySmall = TextStyle(
         fontFamily = BodoniModaFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.6.sp
+        fontWeight = FontWeight.Medium,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = 0.3.sp
     ),
     headlineLarge = TextStyle(
         fontFamily = BodoniModaFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.2.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = BodoniModaFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = 0.3.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = BodoniModaFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 21.sp,
+        lineHeight = 27.sp,
         letterSpacing = 0.2.sp
     ),
-    titleLarge = TextStyle(
+    headlineSmall = TextStyle(
         fontFamily = BodoniModaFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 19.sp,
         lineHeight = 25.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.1.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = BodoniModaFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = 0.15.sp
     ),
     titleMedium = TextStyle(
         fontFamily = InterFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
-        letterSpacing = 0.15.sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
     ),
     titleSmall = TextStyle(
         fontFamily = InterFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.8.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = InterFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 23.sp,
-        letterSpacing = 0.15.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = InterFamily,
-        fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.15.sp
     ),
+    bodyLarge = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = InterFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.sp
+    ),
     bodySmall = TextStyle(
         fontFamily = InterFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.sp,
-        letterSpacing = 0.25.sp
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.1.sp
     ),
     labelLarge = TextStyle(
         fontFamily = InterFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
         lineHeight = 18.sp,
-        letterSpacing = 1.2.sp
+        letterSpacing = 0.6.sp
     ),
     labelMedium = TextStyle(
         fontFamily = InterFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 1.4.sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.5.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.55.sp
     ),
     labelSmall = TextStyle(
         fontFamily = InterFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 1.6.sp
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.45.sp
     )
 )
 
 val EditorialItalicStyle = TextStyle(
-    fontFamily = BodoniModaFamily,
-    fontStyle = FontStyle.Italic,
+    fontFamily = InterFamily,
+    fontStyle = FontStyle.Normal,
     fontWeight = FontWeight.Normal,
-    fontSize = 15.sp,
-    lineHeight = 22.sp,
+    fontSize = 14.sp,
+    lineHeight = 20.sp,
+    letterSpacing = 0.sp
+)
+
+val EditorialMastheadStyle = TextStyle(
+    fontFamily = BodoniModaFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 24.sp,
+    lineHeight = 28.sp,
+    letterSpacing = 3.8.sp
+)
+
+val EditorialKpiStyle = TextStyle(
+    fontFamily = BodoniModaFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 24.sp,
+    lineHeight = 28.sp,
     letterSpacing = 0.2.sp
 )

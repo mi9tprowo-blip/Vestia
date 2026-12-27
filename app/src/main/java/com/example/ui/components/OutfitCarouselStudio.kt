@@ -96,36 +96,27 @@ fun CategoryCarouselDeck(
     val activeGarments = remember(garments) { garments.filter { !it.archived && !it.inLaundry } }
     val laundryCount = remember(garments) { garments.count { !it.archived && it.inLaundry } }
 
+    val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("category_carousel_deck"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "CAROSELLI PER CATEGORIA",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Text(
-                    text = if (laundryCount > 0) {
-                        "Scorra per abbinare sul manichino ($laundryCount capi in lavanderia esclusi)"
-                    } else {
-                        "Scorra da destra a sinistra per abbinare i capi sul manichino"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        EditorialSectionHeader(
+            eyebrow = "Abbina capi",
+            title = "Caroselli",
+            showRule = true
+        )
+        if (laundryCount > 0) {
+            Text(
+                text = "$laundryCount capi in lavanderia esclusi",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
         }
 
-        CarouselCategoryOrder.forEach { category ->
+        CarouselCategoryOrder.forEachIndexed { index, category ->
             val categoryItems = remember(activeGarments, category) {
                 activeGarments.filter { GarmentCategory.fromRaw(it.category) == category }
             }
@@ -138,6 +129,12 @@ fun CategoryCarouselDeck(
                 onPickGalleryPhoto = { onPickGalleryPhotoForCategory(category) },
                 onAttachCutoutForGarment = onAttachCutoutForGarment
             )
+            if (index < CarouselCategoryOrder.lastIndex) {
+                androidx.compose.material3.HorizontalDivider(
+                    color = colorScheme.outline.copy(alpha = 0.6f),
+                    thickness = 0.6.dp
+                )
+            }
         }
     }
 }
@@ -152,6 +149,7 @@ private fun CategorySwipeCarouselRow(
     onPickGalleryPhoto: () -> Unit,
     onAttachCutoutForGarment: (Garment) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val currentSelectedId by androidx.compose.runtime.rememberUpdatedState(selectedGarment?.id)
     val currentOnSelected by androidx.compose.runtime.rememberUpdatedState(onGarmentSelected)
@@ -189,246 +187,200 @@ private fun CategorySwipeCarouselRow(
             }
     }
 
-    val layerHint = when (category) {
-        GarmentCategory.OUTERWEAR -> "Sopra il Top"
-        GarmentCategory.TOP -> "Sotto il Capospalla"
-        GarmentCategory.BOTTOM -> "Pantaloni / Gonne"
-        GarmentCategory.SHOES -> "Base Outfit"
-        GarmentCategory.ACCESSORIES -> "Dettaglio Finale"
-    }
-
-    Surface(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 8.dp)
             .testTag("carousel_row_${category.name.lowercase()}"),
-        shape = RoundedCornerShape(8.dp),
-        color = OpticalWhite,
-        border = BorderStroke(
-            width = if (selectedGarment != null) 1.1.dp else 0.9.dp,
-            color = if (selectedGarment != null) ChampagneGold else PaleGoldHairline
-        )
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        // Minimal Row Header: Category title + counter + Camera/Gallery controls
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Row Header: Category title, live counter, and quick Camera / Gallery add buttons
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = category.labelIt.uppercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TuscanBronze
-                        )
-                        Text(
-                            text = "• $layerHint",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                Text(
+                    text = category.labelIt,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (garments.isNotEmpty()) {
                     Text(
-                        text = selectedGarment?.name ?: "Nessun capo selezionato",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ArchitecturalInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "${pagerState.currentPage}/${garments.size}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = colorScheme.primary,
+                    modifier = Modifier
+                        .clickable(onClick = onTakePhoto)
+                        .testTag("carousel_camera_${category.name.lowercase()}")
                 ) {
-                    if (garments.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = WarmAlabaster,
-                            border = BorderStroke(0.8.dp, PaleGoldHairline)
-                        ) {
-                            Text(
-                                text = "${pagerState.currentPage}/${garments.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    // Quick Camera Capture directly into this category's carousel
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = ArchitecturalInk,
-                        modifier = Modifier
-                            .clickable(onClick = onTakePhoto)
-                            .testTag("carousel_camera_${category.name.lowercase()}")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AddAPhoto,
-                                contentDescription = "Scatta foto ${category.labelIt}",
-                                tint = ChampagneGold,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "FOTO",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OpticalWhite
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.AddAPhoto,
+                            contentDescription = "Scatta foto ${category.labelIt}",
+                            tint = colorScheme.tertiary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Foto",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onPrimary
+                        )
                     }
+                }
 
-                    // Quick Gallery Picker directly into this category's carousel
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = WarmAlabaster,
-                        border = BorderStroke(0.9.dp, PaleGoldHairline),
-                        modifier = Modifier
-                            .clickable(onClick = onPickGalleryPhoto)
-                            .testTag("carousel_gallery_${category.name.lowercase()}")
-                    ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clickable(onClick = onPickGalleryPhoto)
+                        .testTag("carousel_gallery_${category.name.lowercase()}")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Outlined.PhotoLibrary,
                             contentDescription = "Aggiungi da galleria ${category.labelIt}",
-                            tint = ArchitecturalInk,
-                            modifier = Modifier
-                                .padding(6.dp)
-                                .size(14.dp)
+                            tint = colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
             }
+        }
 
-            if (garments.isEmpty()) {
-                // Friendly empty state with direct CTA to photograph or pick a garment
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .clickable(onClick = onTakePhoto),
-                    shape = RoundedCornerShape(6.dp),
-                    color = WarmAlabaster,
-                    border = BorderStroke(1.dp, PaleGoldHairline)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AddAPhoto,
-                            contentDescription = null,
-                            tint = TuscanBronze,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Nessun capo in ${category.labelIt}. Scatti o carichi una foto per inserirlo nel carosello.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            } else {
-                // Swipeable Horizontal Carousel with Left/Right Arrows & Peeking Adjacent Items
+        if (garments.isEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onTakePhoto),
+                shape = RoundedCornerShape(10.dp),
+                color = colorScheme.surfaceVariant
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    IconButton(
-                        onClick = {
-                            val prev = if (pagerState.currentPage > 0) pagerState.currentPage - 1 else totalPages - 1
-                            scope.launch { pagerState.animateScrollToPage(prev) }
-                        },
+                    Icon(
+                        imageVector = Icons.Outlined.AddAPhoto,
+                        contentDescription = null,
+                        tint = colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Aggiungi una foto",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        val prev = if (pagerState.currentPage > 0) pagerState.currentPage - 1 else totalPages - 1
+                        scope.launch { pagerState.animateScrollToPage(prev) }
+                    },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("carousel_prev_${category.name.lowercase()}")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                        contentDescription = "Capo precedente in ${category.labelIt}",
+                        tint = colorScheme.onBackground
+                    )
+                }
+
+                HorizontalPager(
+                    state = pagerState,
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    pageSpacing = 12.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(132.dp)
+                        .testTag("carousel_pager_${category.name.lowercase()}")
+                ) { page ->
+                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                        .absoluteValue
+                        .coerceIn(0f, 1f)
+                    val scale = lerp(0.86f, 1f, 1f - pageOffset)
+                    val alpha = lerp(0.52f, 1f, 1f - pageOffset)
+
+                    Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .testTag("carousel_prev_${category.name.lowercase()}")
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                this.alpha = alpha
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                            contentDescription = "Capo precedente in ${category.labelIt}",
-                            tint = ArchitecturalInk
-                        )
-                    }
-
-                    HorizontalPager(
-                        state = pagerState,
-                        contentPadding = PaddingValues(horizontal = 36.dp),
-                        pageSpacing = 10.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(118.dp)
-                            .testTag("carousel_pager_${category.name.lowercase()}")
-                    ) { page ->
-                        val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                            .absoluteValue
-                            .coerceIn(0f, 1f)
-                        val scale = lerp(0.88f, 1f, 1f - pageOffset)
-                        val alpha = lerp(0.55f, 1f, 1f - pageOffset)
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    this.alpha = alpha
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (page == 0) {
-                                CarouselEmptySlotCard(
-                                    category = category,
-                                    isSelected = pagerState.currentPage == 0,
-                                    onClick = { scope.launch { pagerState.animateScrollToPage(0) } }
+                        if (page == 0) {
+                            CarouselEmptySlotCard(
+                                category = category,
+                                isSelected = pagerState.currentPage == 0,
+                                onClick = { scope.launch { pagerState.animateScrollToPage(0) } }
+                            )
+                        } else {
+                            val garment = garments.getOrNull(page - 1)
+                            if (garment != null) {
+                                CarouselGarmentCard(
+                                    garment = garment,
+                                    isSelected = pagerState.currentPage == page,
+                                    onClick = {
+                                        if (pagerState.currentPage != page) {
+                                            scope.launch { pagerState.animateScrollToPage(page) }
+                                        }
+                                    },
+                                    onReplacePhoto = { onAttachCutoutForGarment(garment) }
                                 )
-                            } else {
-                                val garment = garments.getOrNull(page - 1)
-                                if (garment != null) {
-                                    CarouselGarmentCard(
-                                        garment = garment,
-                                        isSelected = pagerState.currentPage == page,
-                                        onClick = {
-                                            if (pagerState.currentPage != page) {
-                                                scope.launch { pagerState.animateScrollToPage(page) }
-                                            }
-                                        },
-                                        onReplacePhoto = { onAttachCutoutForGarment(garment) }
-                                    )
-                                }
                             }
                         }
                     }
+                }
 
-                    IconButton(
-                        onClick = {
-                            val next = (pagerState.currentPage + 1) % totalPages
-                            scope.launch { pagerState.animateScrollToPage(next) }
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("carousel_next_${category.name.lowercase()}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                            contentDescription = "Capo successivo in ${category.labelIt}",
-                            tint = ArchitecturalInk
-                        )
-                    }
+                IconButton(
+                    onClick = {
+                        val next = (pagerState.currentPage + 1) % totalPages
+                        scope.launch { pagerState.animateScrollToPage(next) }
+                    },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("carousel_next_${category.name.lowercase()}")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = "Capo successivo in ${category.labelIt}",
+                        tint = colorScheme.onBackground
+                    )
                 }
             }
         }
@@ -441,15 +393,16 @@ private fun CarouselEmptySlotCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier
             .fillMaxSize()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(6.dp),
-        color = if (isSelected) WarmAlabaster else OpticalWhite,
+        shape = RoundedCornerShape(10.dp),
+        color = if (isSelected) colorScheme.surfaceVariant else colorScheme.surface,
         border = BorderStroke(
-            width = if (isSelected) 1.3.dp else 0.9.dp,
-            color = if (isSelected) TuscanBronze else PaleGoldHairline
+            width = if (isSelected) 1.dp else 0.7.dp,
+            color = if (isSelected) colorScheme.secondary else colorScheme.outline
         )
     ) {
         Column(
@@ -462,20 +415,14 @@ private fun CarouselEmptySlotCard(
             Icon(
                 imageVector = Icons.Outlined.Block,
                 contentDescription = null,
-                tint = TuscanBronze,
-                modifier = Modifier.size(22.dp)
+                tint = colorScheme.secondary,
+                modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Senza ${category.labelIt}",
-                style = MaterialTheme.typography.labelMedium,
-                color = ArchitecturalInk,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "Scorri per scegliere",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "Nessuno",
+                style = MaterialTheme.typography.titleSmall,
+                color = colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
         }

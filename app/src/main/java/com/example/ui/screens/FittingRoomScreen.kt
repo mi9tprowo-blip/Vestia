@@ -61,16 +61,13 @@ import com.example.model.MannequinModel
 import com.example.model.SavedOutfit
 import com.example.model.UiState
 import com.example.ui.components.CategoryCarouselDeck
+import com.example.ui.components.EditorialSectionHeader
+import com.example.ui.components.HarmonyMeterBar
 import com.example.ui.components.OutfitCombinationComposer
 import com.example.ui.components.SavedOutfitCombinationCard
-import com.example.ui.theme.ArchitecturalInk
+import com.example.ui.components.VestiaSegmentedControl
 import com.example.ui.theme.AtelierSage
-import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.CoutureCrimson
-import com.example.ui.theme.OpticalWhite
-import com.example.ui.theme.PaleGoldHairline
-import com.example.ui.theme.TuscanBronze
-import com.example.ui.theme.WarmAlabaster
 import com.example.viewmodel.FittingMode
 import com.example.viewmodel.FittingRoomState
 import kotlinx.coroutines.launch
@@ -295,36 +292,15 @@ fun FittingRoomScreen(
                 }
             }
         }
-        // Mode Switcher
+        // Sleek Segmented Pill Mode Switcher
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FittingMode.entries.forEach { mode ->
-                    val selected = fittingState.mode == mode
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onModeChange(mode) },
-                        label = {
-                            Text(
-                                text = mode.labelIt.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ArchitecturalInk,
-                            selectedLabelColor = OpticalWhite,
-                            containerColor = WarmAlabaster
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("fitting_mode_${mode.name.lowercase()}")
-                    )
-                }
-            }
+            VestiaSegmentedControl(
+                options = FittingMode.entries,
+                selectedOption = fittingState.mode,
+                labelProvider = { it.labelIt },
+                onSelect = onModeChange,
+                testTagPrefix = "fitting_mode"
+            )
         }
 
         // Main Visual Stage OR Dedicated Outfit Combination Composer
@@ -339,11 +315,12 @@ fun FittingRoomScreen(
             }
         } else {
             item {
+                val colorScheme = MaterialTheme.colorScheme
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    color = WarmAlabaster,
-                    border = BorderStroke(1.dp, PaleGoldHairline)
+                    shape = RoundedCornerShape(14.dp),
+                    color = colorScheme.surface,
+                    border = BorderStroke(0.75.dp, colorScheme.outline)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         if (fittingState.mode == FittingMode.MANNEQUIN) {
@@ -390,71 +367,80 @@ fun FittingRoomScreen(
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = PaleGoldHairline)
+                        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f), thickness = 0.6.dp)
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Live CIEDE2000 & Formality Telemetry Bar
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "ARMONIA CIEDE2000",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TuscanBronze
-                                )
-                                Text(
-                                    text = if (fittingState.selectedLayers.isEmpty()) {
-                                        "Scorra i caroselli sotto"
-                                    } else {
-                                        "${fittingState.harmony.score}% — ${fittingState.harmony.harmonyType}"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = ArchitecturalInk
-                                )
-                            }
+                        // Live Harmony & Dress Code Telemetry Bar
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = if (fittingState.formalityCompatible) {
-                                        AtelierSage.copy(alpha = 0.12f)
-                                    } else {
-                                        CoutureCrimson.copy(alpha = 0.12f)
-                                    }
-                                ) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (fittingState.formalityCompatible) {
-                                            "DRESS CODE COERENTE"
-                                        } else {
-                                            "SCARTO FORMALITA"
-                                        },
+                                        text = "ARMONIA CROMATICA",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (fittingState.formalityCompatible) AtelierSage else CoutureCrimson,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        color = colorScheme.secondary
+                                    )
+                                    Text(
+                                        text = if (fittingState.selectedLayers.isEmpty()) {
+                                            "Scorra i caroselli qui sotto"
+                                        } else {
+                                            "${fittingState.harmony.score}% — ${fittingState.harmony.harmonyType}"
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colorScheme.onSurface
                                     )
                                 }
-                                IconButton(
-                                    onClick = onShareCurrentOutfit,
-                                    enabled = fittingState.selectedLayers.isNotEmpty(),
-                                    modifier = Modifier.testTag("share_current_outfit_button")
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Share,
-                                        contentDescription = "Condividi look card editoriale",
-                                        tint = if (fittingState.selectedLayers.isNotEmpty()) TuscanBronze else PaleGoldHairline
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (fittingState.formalityCompatible) {
+                                            AtelierSage.copy(alpha = 0.12f)
+                                        } else {
+                                            CoutureCrimson.copy(alpha = 0.12f)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (fittingState.formalityCompatible) {
+                                                "COERENTE"
+                                            } else {
+                                                "SCARTO"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (fittingState.formalityCompatible) AtelierSage else CoutureCrimson,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onShareCurrentOutfit,
+                                        enabled = fittingState.selectedLayers.isNotEmpty(),
+                                        modifier = Modifier.testTag("share_current_outfit_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Share,
+                                            contentDescription = "Condividi look card editoriale",
+                                            tint = if (fittingState.selectedLayers.isNotEmpty()) {
+                                                colorScheme.secondary
+                                            } else {
+                                                colorScheme.outline
+                                            }
+                                        )
+                                    }
                                 }
+                            }
+                            if (fittingState.selectedLayers.isNotEmpty()) {
+                                HarmonyMeterBar(score = fittingState.harmony.score, height = 2.5.dp)
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                        // Style Mood Filter Chips for Smart Outfit Generator
+                        // Style Mood Pill Chips for Smart Outfit Generator
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -464,18 +450,26 @@ fun FittingRoomScreen(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { onSelectGeneratorMood(tagValue) },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    shape = RoundedCornerShape(50),
+                                    label = { Text(label.uppercase(), style = MaterialTheme.typography.labelSmall) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = TuscanBronze,
-                                        selectedLabelColor = OpticalWhite,
-                                        containerColor = OpticalWhite
+                                        selectedContainerColor = colorScheme.secondary,
+                                        selectedLabelColor = colorScheme.onSecondary,
+                                        containerColor = colorScheme.surfaceVariant,
+                                        labelColor = colorScheme.onSurfaceVariant
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = isSelected,
+                                        borderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                        selectedBorderColor = colorScheme.secondary
                                     ),
                                     modifier = Modifier.testTag("generator_mood_${tagValue?.lowercase() ?: "all"}")
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         // Primary Actions: Smart Generate Outfit + Save Outfit
                         Row(
@@ -486,8 +480,8 @@ fun FittingRoomScreen(
                                 onClick = onGenerateOutfit,
                                 shape = RoundedCornerShape(4.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = ArchitecturalInk,
-                                    contentColor = OpticalWhite
+                                    containerColor = colorScheme.primary,
+                                    contentColor = colorScheme.onPrimary
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -497,17 +491,17 @@ fun FittingRoomScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.AutoAwesome,
                                     contentDescription = null,
-                                    tint = ChampagneGold,
+                                    tint = colorScheme.tertiary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("GENERA OUTFIT", style = MaterialTheme.typography.labelMedium)
+                                Text("GENERA", style = MaterialTheme.typography.labelMedium)
                             }
                             OutlinedButton(
                                 onClick = { showSaveDialog = true },
                                 enabled = fittingState.selectedLayers.isNotEmpty(),
                                 shape = RoundedCornerShape(4.dp),
-                                border = BorderStroke(1.dp, TuscanBronze),
+                                border = BorderStroke(0.9.dp, colorScheme.secondary),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
@@ -516,11 +510,11 @@ fun FittingRoomScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.BookmarkAdded,
                                     contentDescription = null,
-                                    tint = TuscanBronze,
+                                    tint = colorScheme.secondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("SALVA OUTFIT", style = MaterialTheme.typography.labelMedium, color = ArchitecturalInk)
+                                Text("SALVA LOOK", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurface)
                             }
                         }
                     }
@@ -542,26 +536,25 @@ fun FittingRoomScreen(
 
         // Saved Outfits Archive
         item {
-            Text(
-                text = "COMBINAZIONI SALVATE (${savedOutfits.size})",
-                style = MaterialTheme.typography.labelMedium,
-                color = TuscanBronze
+            EditorialSectionHeader(
+                eyebrow = "Archivio Lookbook",
+                title = "Combinazioni salvate (${savedOutfits.size})"
             )
         }
 
         if (savedOutfits.isEmpty()) {
             item {
+                val colorScheme = MaterialTheme.colorScheme
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(6.dp),
-                    color = OpticalWhite,
-                    border = BorderStroke(1.dp, PaleGoldHairline)
+                    shape = RoundedCornerShape(10.dp),
+                    color = colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = "Nessuna combinazione salvata. Scorra i caroselli per vestire il manichino o tocchi \"Genera Outfit\" e salvi il look.",
+                        text = "Nessuna combinazione salvata. Scorra i caroselli per vestire il manichino o tocchi \"Genera\" e salvi il look.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
+                        color = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp)
                     )
                 }
             }
@@ -580,12 +573,13 @@ fun FittingRoomScreen(
     }
 
     if (showSaveDialog) {
+        val colorScheme = MaterialTheme.colorScheme
         var title by remember { mutableStateOf("") }
         var occasion by remember { mutableStateOf("Quotidiano Sartoriale") }
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
-            containerColor = OpticalWhite,
-            title = { Text("Salva Composizione", style = MaterialTheme.typography.headlineSmall) },
+            containerColor = colorScheme.surface,
+            title = { Text("Salva Composizione", style = MaterialTheme.typography.headlineSmall, color = colorScheme.onSurface) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -609,14 +603,17 @@ fun FittingRoomScreen(
                         onSaveOutfit(title, occasion)
                         showSaveDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ArchitecturalInk)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary
+                    )
                 ) {
                     Text("SALVA")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSaveDialog = false }) {
-                    Text("ANNULLA", color = TuscanBronze)
+                    Text("ANNULLA", color = colorScheme.secondary)
                 }
             }
         )

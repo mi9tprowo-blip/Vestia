@@ -65,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -87,11 +88,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.domain.AtelierCareEngine
 import com.example.domain.ColorHarmonyEngine
 import com.example.domain.GarmentCutoutEngine
+import com.example.ui.components.GarmentThumbnail
+import com.example.ui.components.HarmonyMeterBar
 import com.example.ui.components.VestiaConfirmDeleteDialog
+import com.example.ui.components.contrastColorForHex
 import com.example.ui.util.loadBitmapFromUriAsync
 import kotlinx.coroutines.launch
 import com.example.model.BatchImportProgress
@@ -103,16 +108,10 @@ import com.example.model.GarmentStyleTag
 import com.example.model.UiState
 import com.example.model.WeatherSnapshot
 import com.example.ui.components.CutoutEraserDialog
-import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.AtelierSage
 import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ChampagneMist
 import com.example.ui.theme.CoutureCrimson
 import com.example.ui.theme.EditorialItalicStyle
-import com.example.ui.theme.OpticalWhite
-import com.example.ui.theme.PaleGoldHairline
-import com.example.ui.theme.TuscanBronze
-import com.example.ui.theme.WarmAlabaster
 
 private enum class WardrobeFilter(val labelIt: String) {
     ALL("Tutti"),
@@ -354,16 +353,18 @@ fun WardrobeScreen(
                     }
                 }
 
-                // Live Search Bar for 100+ item wardrobes
+                // Live Search Bar for 100+ item wardrobes (Indyx-style minimal pill)
                 if (allGarments.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "wardrobe_search_bar") {
+                        val colorScheme = MaterialTheme.colorScheme
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             placeholder = {
                                 Text(
-                                    "Cerca per nome, brand, tessuto, colore...",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    "Cerca nel guardaroba...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -372,8 +373,8 @@ fun WardrobeScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Search,
                                     contentDescription = "Cerca nel guardaroba",
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             },
                             trailingIcon = {
@@ -382,13 +383,21 @@ fun WardrobeScreen(
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
                                             contentDescription = "Cancella ricerca",
+                                            tint = colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(50),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colorScheme.surface,
+                                unfocusedContainerColor = colorScheme.surfaceVariant,
+                                focusedBorderColor = colorScheme.secondary,
+                                unfocusedBorderColor = Color.Transparent,
+                                cursorColor = colorScheme.secondary
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("wardrobe_search_input")
@@ -398,6 +407,7 @@ fun WardrobeScreen(
 
                 // Category & Care Filter Ribbon
                 item(span = { GridItemSpan(maxLineSpan) }) {
+                    val colorScheme = MaterialTheme.colorScheme
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -414,23 +424,25 @@ fun WardrobeScreen(
                             FilterChip(
                                 selected = selected,
                                 onClick = { selectedFilter = filter },
+                                shape = RoundedCornerShape(50),
                                 label = {
                                     Text(
-                                        text = label.uppercase(),
-                                        style = MaterialTheme.typography.labelSmall
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ArchitecturalInk,
-                                    selectedLabelColor = OpticalWhite,
-                                    containerColor = WarmAlabaster,
-                                    labelColor = MaterialTheme.colorScheme.onSurface
+                                    selectedContainerColor = colorScheme.primary,
+                                    selectedLabelColor = colorScheme.onPrimary,
+                                    containerColor = colorScheme.surface,
+                                    labelColor = colorScheme.onSurface
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = PaleGoldHairline,
-                                    selectedBorderColor = ArchitecturalInk
+                                    borderColor = colorScheme.outline,
+                                    selectedBorderColor = colorScheme.primary,
+                                    borderWidth = 0.75.dp
                                 ),
                                 modifier = Modifier.testTag("filter_${filter.name.lowercase()}")
                             )
@@ -438,13 +450,14 @@ fun WardrobeScreen(
                     }
                 }
 
-                // ML Style & Season Tag Filter Ribbon (Formal, Casual, Winter, Summer, etc.)
+                // ML Style & Season Tag Filter Ribbon (only visible when a filter is active or browsing)
                 item(span = { GridItemSpan(maxLineSpan) }) {
+                    val colorScheme = MaterialTheme.colorScheme
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         GarmentStyleTag.entries.forEach { tag ->
                             val selected = selectedStyleTag == tag
@@ -453,23 +466,25 @@ fun WardrobeScreen(
                                 onClick = {
                                     selectedStyleTag = if (selected) null else tag
                                 },
+                                shape = RoundedCornerShape(50),
                                 label = {
                                     Text(
-                                        text = tag.labelIt.uppercase(),
+                                        text = tag.labelIt,
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = TuscanBronze,
-                                    selectedLabelColor = OpticalWhite,
-                                    containerColor = OpticalWhite,
-                                    labelColor = TuscanBronze
+                                    selectedContainerColor = colorScheme.secondary,
+                                    selectedLabelColor = colorScheme.onSecondary,
+                                    containerColor = Color.Transparent,
+                                    labelColor = colorScheme.secondary
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = PaleGoldHairline,
-                                    selectedBorderColor = TuscanBronze
+                                    borderColor = colorScheme.secondary.copy(alpha = 0.45f),
+                                    selectedBorderColor = colorScheme.secondary,
+                                    borderWidth = 0.75.dp
                                 ),
                                 modifier = Modifier.testTag("tag_filter_${tag.name.lowercase()}")
                             )
@@ -486,25 +501,27 @@ fun WardrobeScreen(
                     }
                 } else if (filteredGarments.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
+                        val colorScheme = MaterialTheme.colorScheme
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            color = WarmAlabaster,
-                            border = BorderStroke(1.dp, PaleGoldHairline)
+                            shape = RoundedCornerShape(10.dp),
+                            color = colorScheme.surfaceVariant
                         ) {
                             Column(
-                                modifier = Modifier.padding(24.dp),
+                                modifier = Modifier.padding(28.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = "Nessun capo in questa sezione",
-                                    style = MaterialTheme.typography.titleLarge
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colorScheme.onSurface
                                 )
                                 Text(
                                     text = "Cambi filtro o cataloghi un nuovo capo nell'atelier.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -528,7 +545,7 @@ fun WardrobeScreen(
         ModalBottomSheet(
             onDismissRequest = { inspectedGarment = null },
             sheetState = sheetState,
-            containerColor = OpticalWhite
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             val liveGarment = ((garmentsState as? UiState.Success)?.data
                 ?.firstOrNull { it.id == currentInspected.id }) ?: currentInspected
@@ -607,129 +624,151 @@ private fun DailyLookEditorialCard(
     onWearDailyLook: (DailyLookRecommendation) -> Unit,
     onTryInFitting: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("daily_look_card"),
-        shape = RoundedCornerShape(8.dp),
-        color = ChampagneMist,
-        border = BorderStroke(1.dp, PaleGoldHairline)
+        shape = RoundedCornerShape(12.dp),
+        color = colorScheme.primaryContainer,
+        border = BorderStroke(0.75.dp, colorScheme.outline)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = "LOOK DEL GIORNO",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.secondary
                     )
                     Text(
                         text = dailyLook?.title ?: "Atelier in Attesa",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = colorScheme.onPrimaryContainer,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                // Compact Alta-style weather capsule
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = colorScheme.surface.copy(alpha = 0.86f),
+                    border = BorderStroke(0.6.dp, colorScheme.outline)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.WbSunny,
-                        contentDescription = "Meteo",
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "${weather.city} ${kotlin.math.round(weather.temperatureC).toInt()}°C",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    IconButton(
-                        onClick = onRefreshWeather,
-                        modifier = Modifier.size(40.dp)
+                    Row(
+                        modifier = Modifier
+                            .clickable(onClick = onRefreshWeather)
+                            .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WbSunny,
+                            contentDescription = "Meteo",
+                            tint = colorScheme.secondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "${weather.city} ${kotlin.math.round(weather.temperatureC).toInt()}°C",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurface
+                        )
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
                             contentDescription = "Aggiorna meteo",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp)
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
             }
 
             Text(
-                text = "${weather.conditionDescription}. ${weather.thermalAdvice}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = weather.conditionDescription,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             if (dailyLook != null) {
-                HorizontalDivider(color = PaleGoldHairline, thickness = 0.8.dp)
-
-                // Color & Garment Chips
+                // Visual mini-flatlay portrait garment strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     dailyLook.garments.forEach { garment ->
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = OpticalWhite,
-                            border = BorderStroke(1.dp, PaleGoldHairline)
+                        val shortCat = when (GarmentCategory.fromRaw(garment.category)) {
+                            GarmentCategory.OUTERWEAR -> "Giacca"
+                            GarmentCategory.TOP -> "Top"
+                            GarmentCategory.BOTTOM -> "Pantaloni"
+                            GarmentCategory.SHOES -> "Scarpe"
+                            GarmentCategory.ACCESSORIES -> "Extra"
+                        }
+                        Column(
+                            modifier = Modifier.width(70.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(ColorHarmonyEngine.parseHexColor(garment.colorHex))
-                                        .border(0.6.dp, PaleGoldHairline, CircleShape)
-                                )
-                                Text(
-                                    text = garment.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            GarmentThumbnail(
+                                garment = garment,
+                                shape = RoundedCornerShape(8.dp),
+                                imagePadding = 4.dp,
+                                swatchSize = 32.dp,
+                                showBorder = false,
+                                modifier = Modifier
+                                    .size(width = 70.dp, height = 80.dp)
+                                    .border(
+                                        0.6.dp,
+                                        colorScheme.outline.copy(alpha = 0.7f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                            )
+                            Text(
+                                text = shortCat,
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp),
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "ARMONIA CIEDE2000: ${dailyLook.harmonyScore}% (${dailyLook.harmonyType})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TuscanBronze
-                    )
-                    Text(
-                        text = "$totalActive CAPI  |  $restingCount IN RIPOSO",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                // Minimalist harmony meter strip
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Armonia ${dailyLook.harmonyScore}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.secondary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (restingCount > 0) "$totalActive capi · $restingCount riposo" else "$totalActive capi",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                    HarmonyMeterBar(score = dailyLook.harmonyScore, height = 3.dp)
                 }
 
                 Row(
@@ -738,10 +777,10 @@ private fun DailyLookEditorialCard(
                 ) {
                     Button(
                         onClick = { onWearDailyLook(dailyLook) },
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ArchitecturalInk,
-                            contentColor = OpticalWhite
+                            containerColor = colorScheme.primary,
+                            contentColor = colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -749,23 +788,23 @@ private fun DailyLookEditorialCard(
                             .testTag("wear_daily_look_button")
                     ) {
                         Text(
-                            text = "INDOSSA OGGI",
-                            style = MaterialTheme.typography.labelMedium
+                            text = "Indossa",
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                     OutlinedButton(
                         onClick = onTryInFitting,
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, TuscanBronze),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, colorScheme.onPrimaryContainer.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .testTag("open_daily_in_fitting_button")
                     ) {
                         Text(
-                            text = "CAMERINO",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ArchitecturalInk
+                            text = "Camerino",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -774,184 +813,177 @@ private fun DailyLookEditorialCard(
     }
 }
 
+/**
+ * Indyx-inspired museum lookbook card: tall 4:5 borderless studio plate with crisp caption underneath.
+ */
 @Composable
 private fun GarmentAtelierCard(
     garment: Garment,
     onClick: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val swatchColor = remember(garment.colorHex) {
         ColorHarmonyEngine.parseHexColor(garment.colorHex)
     }
     val restHours = remember(garment.lastWornAt, garment.fabric) {
         AtelierCareEngine.restHoursRemaining(garment)
     }
-    val categoryLabel = GarmentCategory.fromRaw(garment.category).labelIt.uppercase()
 
-    Surface(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("garment_card_${garment.id}"),
-        shape = RoundedCornerShape(6.dp),
-        color = OpticalWhite,
-        border = BorderStroke(1.dp, PaleGoldHairline)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column {
-            // Visual swatch or garment photograph
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.15f)
-                    .background(WarmAlabaster),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!garment.photoUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = garment.photoUri,
-                        contentDescription = garment.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(10.dp)
-                    )
-                } else {
-                    // Architectural Fabric Swatch Block
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(swatchColor)
-                                .border(1.5.dp, ChampagneGold, CircleShape)
-                        )
-                        Text(
-                            text = garment.colorName.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // Category tag top-left
-                Surface(
+        // Tall 4:5 portrait studio plate (borderless tonal surface)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.80f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!garment.photoUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = garment.photoUri,
+                    contentDescription = garment.name,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp),
-                    shape = RoundedCornerShape(3.dp),
-                    color = OpticalWhite.copy(alpha = 0.92f),
-                    border = BorderStroke(0.6.dp, PaleGoldHairline)
+                        .fillMaxSize()
+                        .padding(14.dp)
+                )
+            } else {
+                // Architectural minimalist fabric swatch plate
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(swatchColor)
+                            .border(1.dp, colorScheme.outline, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Checkroom,
+                            contentDescription = null,
+                            tint = contrastColorForHex(garment.colorHex).copy(alpha = 0.78f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                     Text(
-                        text = categoryLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ArchitecturalInk,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        text = garment.colorName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     )
-                }
-
-                // Laundry or Atelier Care Fiber Rest Badge top-right
-                if (garment.inLaundry) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp),
-                        shape = RoundedCornerShape(3.dp),
-                        color = CoutureCrimson
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LocalLaundryService,
-                                contentDescription = "In lavanderia",
-                                tint = OpticalWhite,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = "LAVANDERIA",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OpticalWhite
-                            )
-                        }
-                    }
-                } else if (restHours > 0) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp),
-                        shape = RoundedCornerShape(3.dp),
-                        color = ArchitecturalInk
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Schedule,
-                                contentDescription = "In riposo",
-                                tint = ChampagneGold,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = "${restHours}H",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ChampagneGold
-                            )
-                        }
-                    }
                 }
             }
 
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            // Laundry or Atelier Care Fiber Rest floating pill (only when active)
+            if (garment.inLaundry) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    shape = RoundedCornerShape(50),
+                    color = CoutureCrimson
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocalLaundryService,
+                            contentDescription = "In lavanderia",
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "Lavaggio",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
+                        )
+                    }
+                }
+            } else if (restHours > 0) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    shape = RoundedCornerShape(50),
+                    color = colorScheme.primary.copy(alpha = 0.92f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = "In riposo",
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "${restHours}h",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Clean, readable caption: Name + fabric + wear count
+        Column(
+            modifier = Modifier.padding(horizontal = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = garment.name,
+                style = MaterialTheme.typography.titleSmall,
+                color = colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = garment.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = ArchitecturalInk,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = garment.fabric,
-                    style = EditorialItalicStyle,
-                    color = TuscanBronze,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (garment.styleTags.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(swatchColor)
+                            .border(0.5.dp, colorScheme.outline, CircleShape)
+                    )
                     Text(
-                        text = garment.styleTags.take(3).joinToString(" · ") {
-                            GarmentStyleTag.displayLabel(it).uppercase()
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TuscanBronze,
+                        text = garment.fabric,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "FORM. ${garment.formality}/10",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "INDOSSATO ${garment.wearCount}X",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "${garment.wearCount}×",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -962,39 +994,50 @@ private fun EmptyWardrobeCard(
     onAddGarment: () -> Unit,
     onSeedCapsule: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = OpticalWhite,
-        border = BorderStroke(1.dp, PaleGoldHairline)
+        shape = RoundedCornerShape(12.dp),
+        color = colorScheme.surface,
+        border = BorderStroke(0.75.dp, colorScheme.outline)
     ) {
         Column(
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier.padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Checkroom,
-                contentDescription = null,
-                tint = TuscanBronze,
-                modifier = Modifier.size(36.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Checkroom,
+                    contentDescription = null,
+                    tint = colorScheme.secondary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
             Text(
                 text = "Il Suo Armadio è Pronto",
                 style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
             Text(
                 text = "Cataloghi il suo primo capo con il riconoscimento fotografico automatico oppure carichi una capsula sartoriale dimostrativa per esplorare Camerino, armonia cromatica e cura delle fibre.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
             Button(
                 onClick = onAddGarment,
                 shape = RoundedCornerShape(4.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ArchitecturalInk,
-                    contentColor = OpticalWhite
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1008,7 +1051,7 @@ private fun EmptyWardrobeCard(
             OutlinedButton(
                 onClick = onSeedCapsule,
                 shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, TuscanBronze),
+                border = BorderStroke(0.9.dp, colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -1017,7 +1060,7 @@ private fun EmptyWardrobeCard(
                 Text(
                     text = "CARICA CAPSULA DIMOSTRATIVA (6 CAPI)",
                     style = MaterialTheme.typography.labelMedium,
-                    color = ArchitecturalInk
+                    color = colorScheme.onSurface
                 )
             }
         }
@@ -1038,6 +1081,7 @@ private fun GarmentDetailSheetContent(
     onEdit: () -> Unit = {},
     onDelete: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val restHours = AtelierCareEngine.restHoursRemaining(garment)
     val requiredRest = AtelierCareEngine.requiredRestHours(garment.fabric)
 
@@ -1047,61 +1091,76 @@ private fun GarmentDetailSheetContent(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
             .padding(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        // Large lookbook hero preview plate
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(190.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
         ) {
             if (!garment.photoUri.isNullOrBlank()) {
-                Box(
+                AsyncImage(
+                    model = garment.photoUri,
+                    contentDescription = garment.name,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(WarmAlabaster)
-                        .border(1.dp, ChampagneGold, RoundedCornerShape(6.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AsyncImage(
-                        model = garment.photoUri,
-                        contentDescription = garment.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(4.dp)
-                    )
-                }
+                        .fillMaxSize()
+                        .padding(14.dp)
+                )
             } else {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(ColorHarmonyEngine.parseHexColor(garment.colorHex))
-                        .border(1.5.dp, ChampagneGold, CircleShape)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = GarmentCategory.fromRaw(garment.category).labelIt.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TuscanBronze
-                )
-                Text(
-                    text = garment.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = ArchitecturalInk
-                )
-                if (garment.brand.isNotBlank()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(ColorHarmonyEngine.parseHexColor(garment.colorHex))
+                            .border(1.2.dp, colorScheme.outline, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Checkroom,
+                            contentDescription = null,
+                            tint = contrastColorForHex(garment.colorHex).copy(alpha = 0.78f),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                     Text(
-                        text = garment.brand,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = garment.colorName.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
 
-        HorizontalDivider(color = PaleGoldHairline)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = GarmentCategory.fromRaw(garment.category).labelIt.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = colorScheme.secondary
+            )
+            Text(
+                text = garment.name,
+                style = MaterialTheme.typography.headlineMedium,
+                color = colorScheme.onSurface
+            )
+            if (garment.brand.isNotBlank()) {
+                Text(
+                    text = garment.brand,
+                    style = EditorialItalicStyle,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.8f), thickness = 0.75.dp)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1109,7 +1168,7 @@ private fun GarmentDetailSheetContent(
         ) {
             DetailMetric("FIBRA", garment.fabric)
             DetailMetric("COLORE", garment.colorName)
-            DetailMetric("FORMALITA", "${garment.formality} / 10")
+            DetailMetric("FORMALITÀ", "${garment.formality} / 10")
         }
 
         Row(
@@ -1121,12 +1180,12 @@ private fun GarmentDetailSheetContent(
             DetailMetric("UTILIZZI", "${garment.wearCount}")
         }
 
-        // ML Style & Season Tags (interactive chips)
+        // ML Style & Season Tags (interactive pill chips)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "TAG STILE E STAGIONE (ML)",
+                text = "TAG STILE E STAGIONE",
                 style = MaterialTheme.typography.labelSmall,
-                color = TuscanBronze
+                color = colorScheme.secondary
             )
             Row(
                 modifier = Modifier
@@ -1139,11 +1198,19 @@ private fun GarmentDetailSheetContent(
                     FilterChip(
                         selected = selected,
                         onClick = { onToggleTag(tag.name) },
+                        shape = RoundedCornerShape(50),
                         label = { Text(tag.labelIt, style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = TuscanBronze,
-                            selectedLabelColor = OpticalWhite,
-                            containerColor = WarmAlabaster
+                            selectedContainerColor = colorScheme.secondary,
+                            selectedLabelColor = colorScheme.onSecondary,
+                            containerColor = colorScheme.surfaceVariant,
+                            labelColor = colorScheme.onSurfaceVariant
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = Color.Transparent,
+                            selectedBorderColor = colorScheme.secondary
                         )
                     )
                 }
@@ -1153,9 +1220,12 @@ private fun GarmentDetailSheetContent(
         if (requiredRest > 0) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(6.dp),
-                color = if (restHours > 0) ChampagneMist else AtelierSage.copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, if (restHours > 0) ChampagneGold else AtelierSage.copy(alpha = 0.35f))
+                shape = RoundedCornerShape(8.dp),
+                color = if (restHours > 0) colorScheme.primaryContainer else AtelierSage.copy(alpha = 0.08f),
+                border = BorderStroke(
+                    0.8.dp,
+                    if (restHours > 0) colorScheme.tertiary else AtelierSage.copy(alpha = 0.35f)
+                )
             ) {
                 Text(
                     text = if (restHours > 0) {
@@ -1164,7 +1234,7 @@ private fun GarmentDetailSheetContent(
                         "Atelier Care: fibra nobile (${requiredRest}h di riposo consigliate dopo l'uso) pronta."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = ArchitecturalInk,
+                    color = colorScheme.onSurface,
                     modifier = Modifier.padding(12.dp)
                 )
             }
@@ -1172,25 +1242,57 @@ private fun GarmentDetailSheetContent(
 
         if (garment.careGuide.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("CURA SARTORIALE", style = MaterialTheme.typography.labelSmall, color = TuscanBronze)
-                Text(garment.careGuide, style = MaterialTheme.typography.bodyMedium)
+                Text("CURA SARTORIALE", style = MaterialTheme.typography.labelSmall, color = colorScheme.secondary)
+                Text(garment.careGuide, style = MaterialTheme.typography.bodyMedium, color = colorScheme.onSurface)
             }
         }
 
         if (garment.editorialNotes.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("NOTE EDITORIALI", style = MaterialTheme.typography.labelSmall, color = TuscanBronze)
-                Text(garment.editorialNotes, style = EditorialItalicStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("NOTE EDITORIALI", style = MaterialTheme.typography.labelSmall, color = colorScheme.secondary)
+                Text(garment.editorialNotes, style = EditorialItalicStyle, color = colorScheme.onSurfaceVariant)
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
+
+        // Primary CTA Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onWearToday,
+                shape = RoundedCornerShape(4.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("sheet_wear_garment_button")
+            ) {
+                Text("INDOSSA OGGI", style = MaterialTheme.typography.labelMedium)
+            }
+            OutlinedButton(
+                onClick = onAddToFitting,
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(0.9.dp, colorScheme.secondary),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("sheet_add_to_fitting_button")
+            ) {
+                Text("PROVA", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurface)
+            }
+        }
 
         OutlinedButton(
             onClick = onAttachCutoutPhoto,
             enabled = !isCuttingOutPhoto,
             shape = RoundedCornerShape(4.dp),
-            border = BorderStroke(1.dp, ChampagneGold),
+            border = BorderStroke(0.85.dp, colorScheme.outline),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
@@ -1199,27 +1301,27 @@ private fun GarmentDetailSheetContent(
             if (isCuttingOutPhoto) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
-                    color = TuscanBronze,
+                    color = colorScheme.secondary,
                     strokeWidth = 2.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("SCONTORNO ML KIT...", style = MaterialTheme.typography.labelMedium, color = ArchitecturalInk)
+                Text("SCONTORNO ML KIT...", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurface)
             } else {
                 Icon(
                     imageVector = Icons.Outlined.ContentCut,
                     contentDescription = null,
-                    tint = TuscanBronze,
+                    tint = colorScheme.secondary,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (garment.photoUri.isNullOrBlank()) {
-                        "AGGIUNGI FOTO E SCONTORNA (ML KIT)"
+                        "AGGIUNGI FOTO E SCONTORNA"
                     } else {
                         "SOSTITUISCI FOTO SCONTORNATA"
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = ArchitecturalInk
+                    color = colorScheme.onSurface
                 )
             }
         }
@@ -1228,7 +1330,7 @@ private fun GarmentDetailSheetContent(
             OutlinedButton(
                 onClick = onOpenCutoutEraser,
                 shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, PaleGoldHairline),
+                border = BorderStroke(0.85.dp, colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -1237,23 +1339,46 @@ private fun GarmentDetailSheetContent(
                 Icon(
                     imageVector = Icons.Outlined.AutoFixHigh,
                     contentDescription = null,
-                    tint = TuscanBronze,
+                    tint = colorScheme.secondary,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "RITOCCA SCONTORNO (GOMMA MANUALE)",
                     style = MaterialTheme.typography.labelMedium,
-                    color = ArchitecturalInk
+                    color = colorScheme.onSurface
                 )
             }
+        }
+
+        OutlinedButton(
+            onClick = onEdit,
+            shape = RoundedCornerShape(4.dp),
+            border = BorderStroke(0.85.dp, colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("sheet_edit_garment_button")
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Edit,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = colorScheme.secondary
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "MODIFICA DETTAGLI CAPO",
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurface
+            )
         }
 
         OutlinedButton(
             onClick = onToggleLaundry,
             shape = RoundedCornerShape(4.dp),
             border = BorderStroke(
-                1.dp,
+                0.85.dp,
                 if (garment.inLaundry) AtelierSage else CoutureCrimson.copy(alpha = 0.55f)
             ),
             modifier = Modifier
@@ -1279,61 +1404,10 @@ private fun GarmentDetailSheetContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Button(
-                onClick = onWearToday,
-                shape = RoundedCornerShape(4.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ArchitecturalInk, contentColor = OpticalWhite),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("sheet_wear_garment_button")
-            ) {
-                Text("INDOSSA OGGI", style = MaterialTheme.typography.labelMedium)
-            }
-            OutlinedButton(
-                onClick = onAddToFitting,
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, TuscanBronze),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("sheet_add_to_fitting_button")
-            ) {
-                Text("PROVA", style = MaterialTheme.typography.labelMedium, color = ArchitecturalInk)
-            }
-        }
-
-        OutlinedButton(
-            onClick = onEdit,
-            shape = RoundedCornerShape(6.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("sheet_edit_garment_button")
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Edit,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.secondary
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "MODIFICA DETTAGLI CAPO",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
             OutlinedButton(
                 onClick = onToggleArchive,
                 shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, PaleGoldHairline),
+                border = BorderStroke(0.85.dp, colorScheme.outline),
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
@@ -1342,19 +1416,19 @@ private fun GarmentDetailSheetContent(
                     imageVector = if (garment.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = ArchitecturalInk
+                    tint = colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (garment.archived) "RIPRISTINA" else "ARCHIVIA",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ArchitecturalInk
+                    color = colorScheme.onSurface
                 )
             }
             OutlinedButton(
                 onClick = onDelete,
                 shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                border = BorderStroke(0.85.dp, colorScheme.error.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
@@ -1363,13 +1437,13 @@ private fun GarmentDetailSheetContent(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.error
+                    tint = colorScheme.error
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "ELIMINA",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = colorScheme.error
                 )
             }
         }
@@ -1378,16 +1452,17 @@ private fun GarmentDetailSheetContent(
 
 @Composable
 private fun DetailMetric(label: String, value: String) {
+    val colorScheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = TuscanBronze
+            color = colorScheme.secondary
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = ArchitecturalInk
+            color = colorScheme.onSurface
         )
     }
 }
@@ -1409,8 +1484,7 @@ private fun AtelierQuickToolsRow(
     ) {
         AtelierToolTile(
             icon = Icons.Outlined.PhotoLibrary,
-            label = if (isBatchImporting) "IN CORSO" else "IMPORTA",
-            sublabel = "Fino a 12",
+            label = if (isBatchImporting) "Importo..." else "Importa",
             onClick = onBatchImport,
             enabled = !isBatchImporting,
             tag = "tool_batch_import",
@@ -1418,24 +1492,21 @@ private fun AtelierQuickToolsRow(
         )
         AtelierToolTile(
             icon = Icons.Outlined.CalendarMonth,
-            label = "DIARIO",
-            sublabel = if (calendarCount > 0) "$calendarCount log" else "Pianifica",
+            label = if (calendarCount > 0) "Diario ($calendarCount)" else "Diario",
             onClick = onOpenCalendar,
             tag = "tool_calendar",
             modifier = Modifier.weight(1f)
         )
         AtelierToolTile(
             icon = Icons.Outlined.Luggage,
-            label = "VALIGIA",
-            sublabel = "Capsule",
+            label = "Valigia",
             onClick = onOpenPacking,
             tag = "tool_packing",
             modifier = Modifier.weight(1f)
         )
         AtelierToolTile(
             icon = Icons.Outlined.Insights,
-            label = "ANALISI",
-            sublabel = "Rotazione",
+            label = "Analisi",
             onClick = onOpenAnalytics,
             tag = "tool_analytics",
             modifier = Modifier.weight(1f)
@@ -1447,47 +1518,46 @@ private fun AtelierQuickToolsRow(
 private fun AtelierToolTile(
     icon: ImageVector,
     label: String,
-    sublabel: String,
     onClick: () -> Unit,
     tag: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Surface(
         modifier = modifier
-            .heightIn(min = 74.dp)
+            .heightIn(min = 76.dp)
             .clickable(enabled = enabled, onClick = onClick)
             .testTag(tag),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(10.dp),
+        color = colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = sublabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp),
+                color = colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
@@ -1498,15 +1568,16 @@ private fun AtelierToolTile(
 
 @Composable
 private fun BatchImportProgressCard(progress: BatchImportProgress) {
+    val colorScheme = MaterialTheme.colorScheme
     val fraction = (progress.currentIndex.toFloat() / progress.totalCount.coerceAtLeast(1).toFloat())
         .coerceIn(0f, 1f)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("batch_import_progress_card"),
-        shape = RoundedCornerShape(6.dp),
-        color = ChampagneMist,
-        border = BorderStroke(1.dp, ChampagneGold)
+        shape = RoundedCornerShape(10.dp),
+        color = colorScheme.primaryContainer,
+        border = BorderStroke(0.75.dp, colorScheme.tertiary)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -1520,27 +1591,27 @@ private fun BatchImportProgressCard(progress: BatchImportProgress) {
                 Text(
                     text = "IMPORTAZIONE MULTIPLA (${progress.currentIndex}/${progress.totalCount})",
                     style = MaterialTheme.typography.labelMedium,
-                    color = TuscanBronze
+                    color = colorScheme.secondary
                 )
                 Text(
                     text = "${(fraction * 100).toInt()}%",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ArchitecturalInk
+                    color = colorScheme.onPrimaryContainer
                 )
             }
             LinearProgressIndicator(
                 progress = { fraction },
-                color = ArchitecturalInk,
-                trackColor = OpticalWhite,
+                color = colorScheme.primary,
+                trackColor = colorScheme.surface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .height(4.dp)
+                    .clip(CircleShape)
             )
             Text(
                 text = progress.currentLabel,
                 style = MaterialTheme.typography.bodySmall,
-                color = ArchitecturalInk,
+                color = colorScheme.onPrimaryContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

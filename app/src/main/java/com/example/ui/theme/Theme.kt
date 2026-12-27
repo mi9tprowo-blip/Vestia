@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -8,6 +9,30 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
+
+enum class VestiaThemeMode(val labelIt: String) {
+    LIGHT("Chiaro"),
+    DARK("Scuro"),
+    SYSTEM("Sistema");
+
+    companion object {
+        private const val PREFS_NAME = "vestia_ui_prefs"
+        private const val KEY_THEME_MODE = "theme_mode"
+
+        fun load(context: Context): VestiaThemeMode {
+            val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_THEME_MODE, LIGHT.name)
+            return entries.firstOrNull { it.name == raw } ?: LIGHT
+        }
+
+        fun save(context: Context, mode: VestiaThemeMode) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_THEME_MODE, mode.name)
+                .apply()
+        }
+    }
+}
 
 private val VestiaLightColorScheme = lightColorScheme(
     primary = ArchitecturalInk,
@@ -22,11 +47,11 @@ private val VestiaLightColorScheme = lightColorScheme(
     onTertiary = ArchitecturalInk,
     tertiaryContainer = ChampagneMist,
     onTertiaryContainer = TuscanBronze,
-    background = OpticalWhite,
+    background = WarmAlabaster,
     onBackground = ArchitecturalInk,
     surface = OpticalWhite,
     onSurface = ArchitecturalInk,
-    surfaceVariant = WarmAlabaster,
+    surfaceVariant = StudioStone,
     onSurfaceVariant = GraphiteMuted,
     outline = PaleGoldHairline,
     outlineVariant = SilkStone,
@@ -47,9 +72,9 @@ private val VestiaDarkColorScheme = darkColorScheme(
     onTertiary = IvoryText,
     background = ObsidianSurface,
     onBackground = IvoryText,
-    surface = ObsidianSurface,
+    surface = ObsidianCard,
     onSurface = IvoryText,
-    surfaceVariant = ObsidianCard,
+    surfaceVariant = ObsidianElevated,
     onSurfaceVariant = StoneSubtle,
     outline = DarkGoldBorder,
     outlineVariant = ObsidianElevated,
@@ -61,8 +86,8 @@ val VestiaShapes = Shapes(
     extraSmall = RoundedCornerShape(2.dp),
     small = RoundedCornerShape(4.dp),
     medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(16.dp)
+    large = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(20.dp)
 )
 
 @Composable
@@ -70,7 +95,6 @@ fun VestiaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    // Vestia Quiet Luxury prioritizes the signature Optical White & Alabaster Didone look
     val colorScheme = if (darkTheme) VestiaDarkColorScheme else VestiaLightColorScheme
 
     MaterialTheme(

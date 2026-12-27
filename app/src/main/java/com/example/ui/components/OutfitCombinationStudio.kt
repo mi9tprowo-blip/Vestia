@@ -507,130 +507,112 @@ private fun SelectableGarmentTile(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
         modifier = modifier
             .clickable(onClick = onToggle)
             .testTag("combo_garment_${garment.id}"),
-        shape = RoundedCornerShape(6.dp),
-        color = if (isSelected) ChampagneMist else OpticalWhite,
-        border = BorderStroke(
-            width = if (isSelected) 1.8.dp else 1.dp,
-            color = if (isSelected) TuscanBronze else PaleGoldHairline
-        )
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.2f)
-                    .background(if (isSelected) ChampagneMist else WarmAlabaster),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!garment.photoUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = garment.photoUri,
-                        contentDescription = garment.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(8.dp)
-                    )
-                } else {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(ColorHarmonyEngine.parseHexColor(garment.colorHex))
-                                .border(1.2.dp, ChampagneGold, CircleShape)
-                        )
-                        Text(
-                            text = garment.colorName.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.84f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant)
+                .then(
+                    if (isSelected) {
+                        Modifier.border(1.5.dp, colorScheme.secondary, RoundedCornerShape(8.dp))
+                    } else {
+                        Modifier
                     }
-                }
-
-                // Category badge top-left
-                Surface(
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!garment.photoUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = garment.photoUri,
+                    contentDescription = garment.name,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp),
-                    shape = RoundedCornerShape(3.dp),
-                    color = OpticalWhite.copy(alpha = 0.92f),
-                    border = BorderStroke(0.6.dp, PaleGoldHairline)
+                        .fillMaxSize()
+                        .padding(10.dp)
+                )
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = GarmentCategory.fromRaw(garment.category).labelIt.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ArchitecturalInk,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
-
-                // Selection checkmark top-right
-                if (isSelected) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .size(24.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(ArchitecturalInk),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Check,
-                            contentDescription = "Selezionato",
-                            tint = ChampagneGold,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier.padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    text = garment.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = ArchitecturalInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = garment.fabric,
-                    style = EditorialItalicStyle,
-                    color = TuscanBronze,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (garment.styleTags.isNotEmpty()) {
+                            .background(ColorHarmonyEngine.parseHexColor(garment.colorHex))
+                            .border(1.dp, colorScheme.outline, CircleShape)
+                    )
                     Text(
-                        text = garment.styleTags.take(2).joinToString(" · ") {
-                            GarmentStyleTag.displayLabel(it).uppercase()
-                        },
+                        text = garment.colorName.uppercase(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp)
                     )
                 }
             }
+
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = "Selezionato",
+                        tint = colorScheme.tertiary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.padding(horizontal = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = GarmentCategory.fromRaw(garment.category).labelIt.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = garment.name,
+                style = MaterialTheme.typography.titleSmall,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = garment.fabric,
+                style = EditorialItalicStyle,
+                color = colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 /**
- * Displays a saved outfit combination from Firestore with visual thumbnails of its constituent garments,
- * harmony telemetry, wear action, and one-tap loading into the Fitting Room.
+ * Displays a saved outfit combination from Firestore with a portrait lookbook strip,
+ * harmony meter, wear action, and one-tap loading into the Fitting Room.
  */
 @Composable
 fun SavedOutfitCombinationCard(
@@ -642,6 +624,7 @@ fun SavedOutfitCombinationCard(
     onShareOutfit: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     val resolvedGarments = remember(outfit.garmentIds, garmentsById) {
         outfit.garmentIds.mapNotNull { garmentsById[it] }
     }
@@ -650,13 +633,13 @@ fun SavedOutfitCombinationCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("saved_outfit_card_${outfit.id}"),
-        shape = RoundedCornerShape(6.dp),
-        color = OpticalWhite,
-        border = BorderStroke(1.dp, PaleGoldHairline)
+        shape = RoundedCornerShape(12.dp),
+        color = colorScheme.surface,
+        border = BorderStroke(0.75.dp, colorScheme.outline)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             var showDeleteConfirm by remember { mutableStateOf(false) }
             if (showDeleteConfirm) {
@@ -679,33 +662,28 @@ fun SavedOutfitCombinationCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = outfit.occasion.uppercase(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
+                            color = colorScheme.secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Text(
-                            text = "· INDOSSATO ${outfit.wornCount}X",
+                            text = "· ${outfit.wornCount}×",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )
                     }
                     Text(
                         text = outfit.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Armonia ${outfit.harmonyScore}% (${outfit.harmonyType}) · ${outfit.garmentIds.size} capi",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colorScheme.onSurface
                     )
                 }
                 if (onShareOutfit != null) {
@@ -716,7 +694,7 @@ fun SavedOutfitCombinationCard(
                         Icon(
                             imageVector = Icons.Outlined.Share,
                             contentDescription = "Condividi look editoriale",
-                            tint = MaterialTheme.colorScheme.secondary
+                            tint = colorScheme.secondary
                         )
                     }
                 }
@@ -724,12 +702,12 @@ fun SavedOutfitCombinationCard(
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "Elimina outfit",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Visual thumbnail strip of the garments in this combination
+            // Portrait lookbook flatlay strip matching DailyLookEditorialCard
             if (resolvedGarments.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -738,60 +716,55 @@ fun SavedOutfitCombinationCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     resolvedGarments.forEach { garment ->
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = WarmAlabaster,
-                            border = BorderStroke(0.8.dp, PaleGoldHairline)
+                        Column(
+                            modifier = Modifier.width(60.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (!garment.photoUri.isNullOrBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(OpticalWhite),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        AsyncImage(
-                                            model = garment.photoUri,
-                                            contentDescription = garment.name,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(2.dp)
-                                        )
-                                    }
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .clip(CircleShape)
-                                            .background(ColorHarmonyEngine.parseHexColor(garment.colorHex))
-                                            .border(0.8.dp, ChampagneGold, CircleShape)
-                                    )
-                                }
-                                Text(
-                                    text = garment.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ArchitecturalInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            GarmentThumbnail(
+                                garment = garment,
+                                shape = RoundedCornerShape(6.dp),
+                                imagePadding = 4.dp,
+                                swatchSize = 26.dp,
+                                showBorder = false,
+                                modifier = Modifier.size(width = 60.dp, height = 74.dp)
+                            )
+                            Text(
+                                text = garment.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "ARMONIA ${outfit.harmonyScore}% · ${outfit.harmonyType.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.secondary
+                    )
+                    Text(
+                        text = "${outfit.garmentIds.size} CAPI",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
+                HarmonyMeterBar(score = outfit.harmonyScore, height = 2.5.dp)
             }
 
             if (outfit.stylistNote.isNotBlank()) {
                 Text(
                     text = outfit.stylistNote,
                     style = EditorialItalicStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -799,35 +772,35 @@ fun SavedOutfitCombinationCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
                     onClick = onTryInFitting,
                     shape = RoundedCornerShape(4.dp),
-                    border = BorderStroke(1.dp, TuscanBronze),
+                    border = BorderStroke(0.9.dp, colorScheme.secondary),
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(46.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Style,
                         contentDescription = null,
-                        tint = TuscanBronze,
+                        tint = colorScheme.secondary,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("PROVA", style = MaterialTheme.typography.labelSmall, color = ArchitecturalInk)
+                    Text("PROVA", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurface)
                 }
                 Button(
                     onClick = onWearOutfit,
                     shape = RoundedCornerShape(4.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ArchitecturalInk,
-                        contentColor = OpticalWhite
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(46.dp)
                 ) {
                     Text("INDOSSA OGGI", style = MaterialTheme.typography.labelSmall)
                 }

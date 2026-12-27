@@ -1,13 +1,20 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -261,3 +272,154 @@ fun VestiaConfirmDeleteDialog(
         }
     )
 }
+
+/**
+ * Editorial section header inspired by luxury fashion houses (Indyx / Net-a-Porter):
+ * crisp tracked eyebrow, optional Didone headline, optional trailing action, and a subtle hairline rule.
+ */
+@Composable
+fun EditorialSectionHeader(
+    eyebrow: String,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    showRule: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = eyebrow.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!title.isNullOrBlank()) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (trailing != null) {
+                trailing()
+            }
+        }
+        if (showRule) {
+            HorizontalDivider(
+                color = colorScheme.outline.copy(alpha = 0.8f),
+                thickness = 0.75.dp
+            )
+        }
+    }
+}
+
+/**
+ * Minimalist architectural harmony score meter inspired by quiet-luxury telemetry strips.
+ */
+@Composable
+fun HarmonyMeterBar(
+    score: Int,
+    modifier: Modifier = Modifier,
+    height: Dp = 3.dp
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val fraction = (score.coerceIn(0, 100)) / 100f
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(durationMillis = 420),
+        label = "harmony_meter"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(CircleShape)
+            .background(colorScheme.outline.copy(alpha = 0.65f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(animatedFraction)
+                .height(height)
+                .clip(CircleShape)
+                .background(colorScheme.secondary)
+        )
+    }
+}
+
+/**
+ * Sleek segmented pill track replacing bulky separate FilterChips for primary mode switching.
+ */
+@Composable
+fun <T> VestiaSegmentedControl(
+    options: List<T>,
+    selectedOption: T,
+    labelProvider: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    testTagPrefix: String? = null
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(50),
+        color = colorScheme.surfaceVariant,
+        border = BorderStroke(0.6.dp, colorScheme.outline.copy(alpha = 0.6f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            options.forEach { option ->
+                val selected = option == selectedOption
+                val tagModifier = if (testTagPrefix != null && option is Enum<*>) {
+                    Modifier.testTag("${testTagPrefix}_${option.name.lowercase()}")
+                } else {
+                    Modifier
+                }
+                Surface(
+                    onClick = { onSelect(option) },
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) colorScheme.surface else Color.Transparent,
+                    border = if (selected) BorderStroke(0.7.dp, colorScheme.outline) else null,
+                    shadowElevation = if (selected) 1.5.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 38.dp)
+                        .then(tagModifier)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = labelProvider(option),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

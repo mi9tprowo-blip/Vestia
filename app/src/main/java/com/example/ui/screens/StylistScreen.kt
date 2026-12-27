@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -54,21 +56,16 @@ import androidx.compose.ui.unit.dp
 import com.example.model.ShoppingVerdict
 import com.example.model.ShoppingVerdictLevel
 import com.example.model.StylistMessage
-import com.example.ui.theme.ArchitecturalInk
+import com.example.ui.components.HarmonyMeterBar
 import com.example.ui.theme.AtelierSage
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ChampagneMist
 import com.example.ui.theme.CoutureCrimson
-import com.example.ui.theme.OpticalWhite
-import com.example.ui.theme.PaleGoldHairline
-import com.example.ui.theme.TuscanBronze
-import com.example.ui.theme.WarmAlabaster
+import com.example.ui.theme.EditorialItalicStyle
 
 private val QuickPrompts = listOf(
-    "Consigliami un look per oggi",
-    "Analisi lacune del mio armadio",
-    "Abbinamento formale per cena",
-    "Come valorizzare la mia armocromia"
+    "Look oggi",
+    "Cosa manca?",
+    "Per stasera",
+    "Colori"
 )
 
 @Composable
@@ -81,6 +78,7 @@ fun StylistScreen(
 ) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
     var inputText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var photoDecodeError by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -95,7 +93,7 @@ fun StylistScreen(
                 if (bitmap != null) {
                     onEvaluateInStorePhoto(bitmap)
                 } else {
-                    photoDecodeError = "Impossibile leggere la foto selezionata. Riprovi con un'altra immagine."
+                    photoDecodeError = "Impossibile leggere la foto."
                 }
             }
         }
@@ -107,32 +105,33 @@ fun StylistScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Top In-Store Verdict Action Ribbon
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = ChampagneMist,
-            border = BorderStroke(0.8.dp, PaleGoldHairline)
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colorScheme.background)
+    ) {
+        // Serene Atelier Concierge Header Strip
+        Column(modifier = Modifier.background(colorScheme.surface)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "ATELIER PERSONAL STYLIST",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TuscanBronze
+                        text = "Stylist",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colorScheme.onSurface
                     )
                     Text(
-                        text = "Consulenza sartoriale e verdetto in negozio",
+                        text = "Consulenza e acquisti",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ArchitecturalInk
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 OutlinedButton(
                     onClick = {
                         shoppingPhotoPicker.launch(
@@ -140,20 +139,22 @@ fun StylistScreen(
                         )
                     },
                     enabled = !isLoading,
-                    shape = RoundedCornerShape(4.dp),
-                    border = BorderStroke(1.dp, TuscanBronze),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, colorScheme.secondary),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier.testTag("in_store_verdict_button")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.CameraAlt,
                         contentDescription = "Valuta capo in negozio",
-                        tint = TuscanBronze,
+                        tint = colorScheme.secondary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("VERDETTO", style = MaterialTheme.typography.labelSmall, color = ArchitecturalInk)
+                    Text("Valuta", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurface)
                 }
             }
+            HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f), thickness = 0.6.dp)
         }
 
         // Conversation Feed
@@ -162,8 +163,8 @@ fun StylistScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(messages, key = { it.id }) { msg ->
                 StylistMessageBubble(message = msg)
@@ -174,14 +175,14 @@ fun StylistScreen(
                 item(key = "stylist_error_banner") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                        shape = RoundedCornerShape(10.dp),
+                        color = colorScheme.error.copy(alpha = 0.08f),
+                        border = BorderStroke(0.8.dp, colorScheme.error.copy(alpha = 0.35f))
                     ) {
                         Text(
                             text = activeError,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = colorScheme.error,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
@@ -189,57 +190,68 @@ fun StylistScreen(
             }
         }
 
-        // Quick Sartorial Prompts
+        // Quick Sartorial Prompts (capsule pills)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             QuickPrompts.forEach { prompt ->
                 Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = WarmAlabaster,
-                    border = BorderStroke(1.dp, PaleGoldHairline),
+                    shape = RoundedCornerShape(50),
+                    color = colorScheme.surface,
+                    border = BorderStroke(0.7.dp, colorScheme.outline),
                     onClick = { if (!isLoading) onSendMessage(prompt) }
                 ) {
                     Text(
                         text = prompt,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ArchitecturalInk,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                     )
                 }
             }
         }
 
-        HorizontalDivider(color = PaleGoldHairline)
-
-        // Input Composer
+        // Minimalist Pill Input Composer
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(OpticalWhite)
+                .background(colorScheme.surface)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text("Chieda al suo Personal Stylist...") },
+                placeholder = {
+                    Text(
+                        "Scrivi allo stylist...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                },
                 singleLine = false,
                 maxLines = 3,
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colorScheme.background,
+                    unfocusedContainerColor = colorScheme.surfaceVariant,
+                    focusedBorderColor = colorScheme.secondary,
+                    unfocusedBorderColor = Color.Transparent,
+                    cursorColor = colorScheme.secondary
+                ),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("stylist_message_input")
             )
             val canSend = inputText.isNotBlank() && !isLoading
             Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                border = if (canSend) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
+                shape = CircleShape,
+                color = if (canSend) colorScheme.primary else colorScheme.surfaceVariant,
                 modifier = Modifier.size(48.dp)
             ) {
                 IconButton(
@@ -254,7 +266,7 @@ fun StylistScreen(
                     if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.secondary,
+                            color = colorScheme.secondary,
                             strokeWidth = 2.dp
                         )
                     } else {
@@ -262,9 +274,9 @@ fun StylistScreen(
                             imageVector = Icons.AutoMirrored.Outlined.Send,
                             contentDescription = "Invia messaggio",
                             tint = if (canSend) {
-                                MaterialTheme.colorScheme.onPrimary
+                                colorScheme.onPrimary
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                             }
                         )
                     }
@@ -276,6 +288,7 @@ fun StylistScreen(
 
 @Composable
 private fun StylistMessageBubble(message: StylistMessage) {
+    val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (message.fromUser) Alignment.End else Alignment.Start
@@ -283,21 +296,26 @@ private fun StylistMessageBubble(message: StylistMessage) {
         if (message.verdict != null) {
             ShoppingVerdictCard(verdict = message.verdict)
         } else {
+            val bubbleShape = if (message.fromUser) {
+                RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp)
+            } else {
+                RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+            }
             Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = if (message.fromUser) ArchitecturalInk else OpticalWhite,
-                border = if (message.fromUser) null else BorderStroke(1.dp, PaleGoldHairline),
-                modifier = Modifier.fillMaxWidth(0.92f)
+                shape = bubbleShape,
+                color = if (message.fromUser) colorScheme.primary else colorScheme.surface,
+                border = if (message.fromUser) null else BorderStroke(0.6.dp, colorScheme.outline.copy(alpha = 0.65f)),
+                modifier = Modifier.fillMaxWidth(0.90f)
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (!message.fromUser) {
                         Text(
                             text = "VESTIA STYLIST",
                             style = MaterialTheme.typography.labelSmall,
-                            color = TuscanBronze
+                            color = colorScheme.secondary
                         )
                     }
                     if (message.text.isBlank() && message.isStreaming) {
@@ -307,20 +325,20 @@ private fun StylistMessageBubble(message: StylistMessage) {
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
-                                color = TuscanBronze,
+                                color = colorScheme.secondary,
                                 strokeWidth = 1.8.dp
                             )
                             Text(
                                 text = "Elaborazione consulenza sartoriale...",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = EditorialItalicStyle,
+                                color = colorScheme.onSurfaceVariant
                             )
                         }
                     } else if (message.fromUser) {
                         Text(
                             text = message.text,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = OpticalWhite
+                            color = colorScheme.onPrimary
                         )
                     } else {
                         EditorialFormattedText(text = message.text)
@@ -333,6 +351,7 @@ private fun StylistMessageBubble(message: StylistMessage) {
 
 @Composable
 private fun EditorialFormattedText(text: String) {
+    val colorScheme = MaterialTheme.colorScheme
     val lines = remember(text) { text.lines().filter { it.isNotBlank() } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         lines.forEach { line ->
@@ -345,22 +364,22 @@ private fun EditorialFormattedText(text: String) {
                 ) {
                     Box(
                         modifier = Modifier
-                            .padding(top = 7.dp)
-                            .size(5.dp)
+                            .padding(top = 8.dp)
+                            .size(4.dp)
                             .clip(CircleShape)
-                            .background(TuscanBronze)
+                            .background(colorScheme.secondary)
                     )
                     Text(
                         text = content,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = ArchitecturalInk
+                        color = colorScheme.onSurface
                     )
                 }
             } else {
                 Text(
                     text = trimmed,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = ArchitecturalInk
+                    color = colorScheme.onSurface
                 )
             }
         }
@@ -369,21 +388,22 @@ private fun EditorialFormattedText(text: String) {
 
 @Composable
 private fun ShoppingVerdictCard(verdict: ShoppingVerdict) {
+    val colorScheme = MaterialTheme.colorScheme
     val badgeColor = when (verdict.level) {
         ShoppingVerdictLevel.CONSIGLIATO -> AtelierSage
-        ShoppingVerdictLevel.DA_VALUTARE -> TuscanBronze
+        ShoppingVerdictLevel.DA_VALUTARE -> colorScheme.secondary
         ShoppingVerdictLevel.NON_NECESSARIO -> CoutureCrimson
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = ChampagneMist,
-        border = BorderStroke(1.2.dp, badgeColor.copy(alpha = 0.5f))
+        shape = RoundedCornerShape(14.dp),
+        color = colorScheme.primaryContainer,
+        border = BorderStroke(0.9.dp, badgeColor.copy(alpha = 0.45f))
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -391,40 +411,42 @@ private fun ShoppingVerdictCard(verdict: ShoppingVerdict) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(3.dp),
+                    shape = RoundedCornerShape(50),
                     color = badgeColor
                 ) {
                     Text(
                         text = verdict.level.labelIt,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = OpticalWhite,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
                 Text(
                     text = "ARMONIA ${verdict.harmonyScore}%",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TuscanBronze
+                    color = colorScheme.secondary
                 )
             }
+
+            HarmonyMeterBar(score = verdict.harmonyScore, height = 3.dp)
 
             Text(
                 text = verdict.title,
                 style = MaterialTheme.typography.headlineSmall,
-                color = ArchitecturalInk
+                color = colorScheme.onPrimaryContainer
             )
             Text(
                 text = verdict.summary,
                 style = MaterialTheme.typography.bodyMedium,
-                color = ArchitecturalInk
+                color = colorScheme.onPrimaryContainer
             )
 
             if (verdict.pairings.isNotEmpty()) {
-                HorizontalDivider(color = PaleGoldHairline)
+                HorizontalDivider(color = colorScheme.outline, thickness = 0.7.dp)
                 Text(
                     text = "ABBINAMENTI DAL SUO ARMADIO",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TuscanBronze
+                    color = colorScheme.secondary
                 )
                 verdict.pairings.forEach { pairing ->
                     Row(
@@ -434,14 +456,14 @@ private fun ShoppingVerdictCard(verdict: ShoppingVerdict) {
                         Box(
                             modifier = Modifier
                                 .padding(top = 7.dp)
-                                .size(5.dp)
+                                .size(4.5.dp)
                                 .clip(CircleShape)
-                                .background(TuscanBronze)
+                                .background(colorScheme.secondary)
                         )
                         Text(
                             text = pairing,
                             style = MaterialTheme.typography.bodySmall,
-                            color = ArchitecturalInk
+                            color = colorScheme.onPrimaryContainer
                         )
                     }
                 }

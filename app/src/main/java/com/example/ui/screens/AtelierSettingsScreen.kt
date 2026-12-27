@@ -72,14 +72,11 @@ import com.example.model.NotificationKind
 import com.example.model.UiState
 import com.example.model.UserStyleProfile
 import com.example.notifications.VestiaNotificationManager
-import com.example.ui.theme.ArchitecturalInk
+import com.example.ui.components.EditorialSectionHeader
+import com.example.ui.components.VestiaSegmentedControl
 import com.example.ui.theme.AtelierSage
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ChampagneMist
-import com.example.ui.theme.OpticalWhite
-import com.example.ui.theme.PaleGoldHairline
-import com.example.ui.theme.TuscanBronze
-import com.example.ui.theme.WarmAlabaster
+import com.example.ui.theme.EditorialItalicStyle
+import com.example.ui.theme.VestiaThemeMode
 
 private val ReminderHours = listOf(7, 8, 9, 10, 20)
 
@@ -88,6 +85,8 @@ fun AtelierSettingsScreen(
     userEmail: String?,
     userDisplayName: String,
     isPreviewMode: Boolean,
+    themeMode: VestiaThemeMode = VestiaThemeMode.LIGHT,
+    onThemeModeChange: (VestiaThemeMode) -> Unit = {},
     profileState: UiState<UserStyleProfile?>,
     notificationsState: UiState<List<AtelierNotification>>,
     onUpdateSeason: (ArmocromiaSeason) -> Unit,
@@ -107,6 +106,7 @@ fun AtelierSettingsScreen(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val profile = (profileState as? UiState.Success)?.data
     val notifications = (notificationsState as? UiState.Success)?.data ?: emptyList()
@@ -159,46 +159,55 @@ fun AtelierSettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Account & Cloud Sync Card
+        // Monograph Account & Profile Header Card
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                color = OpticalWhite,
-                border = BorderStroke(1.dp, PaleGoldHairline)
+                shape = RoundedCornerShape(14.dp),
+                color = colorScheme.surface,
+                border = BorderStroke(0.75.dp, colorScheme.outline)
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        // Double-ring Atelier monogram emblem
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(58.dp)
                                 .clip(CircleShape)
-                                .background(ArchitecturalInk),
+                                .border(1.dp, colorScheme.tertiary, CircleShape)
+                                .padding(3.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = userDisplayName.firstOrNull()?.uppercase() ?: "V",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = ChampagneGold
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = colorScheme.onPrimary
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
+                                text = "MEMBRO ATELIER",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.secondary
+                            )
+                            Text(
                                 text = userDisplayName,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = ArchitecturalInk
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = colorScheme.onSurface
                             )
                             if (!userEmail.isNullOrBlank()) {
                                 Text(
                                     text = userEmail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = EditorialItalicStyle,
+                                    color = colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -206,9 +215,9 @@ fun AtelierSettingsScreen(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = AtelierSage.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, AtelierSage.copy(alpha = 0.3f))
+                        border = BorderStroke(0.75.dp, AtelierSage.copy(alpha = 0.3f))
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
@@ -222,21 +231,17 @@ fun AtelierSettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (isPreviewMode) {
-                                    "Modalità locale attiva. I capi e le foto restano salvati in privato su questo dispositivo."
-                                } else {
-                                    "Account Google connesso. I capi e le foto restano salvati privatamente sul dispositivo per prestazioni istantanee."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = if (isPreviewMode) "Solo in locale" else "Google attivo · dati locali",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colorScheme.onSurface
                             )
                         }
                     }
 
                     OutlinedButton(
                         onClick = onSignOut,
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, PaleGoldHairline),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(0.9.dp, colorScheme.outline),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -245,16 +250,46 @@ fun AtelierSettingsScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.Logout,
                             contentDescription = null,
-                            tint = ArchitecturalInk,
-                            modifier = Modifier.size(16.dp)
+                            tint = colorScheme.onSurface,
+                            modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "DISCONNETTI ACCOUNT GOOGLE",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ArchitecturalInk
+                            text = "Esci",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colorScheme.onSurface
                         )
                     }
+                }
+            }
+        }
+
+        // Atelier Appearance Theme Selector (Light Alabaster / Dark Obsidian / System)
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("atelier_theme_card"),
+                shape = RoundedCornerShape(14.dp),
+                color = colorScheme.surface,
+                border = BorderStroke(0.75.dp, colorScheme.outline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Tema",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colorScheme.onSurface
+                    )
+                    VestiaSegmentedControl(
+                        options = VestiaThemeMode.entries,
+                        selectedOption = themeMode,
+                        labelProvider = { it.labelIt },
+                        onSelect = onThemeModeChange,
+                        testTagPrefix = "theme_mode"
+                    )
                 }
             }
         }
@@ -265,24 +300,26 @@ fun AtelierSettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("local_backup_card"),
-                shape = RoundedCornerShape(8.dp),
-                color = OpticalWhite,
-                border = BorderStroke(1.dp, PaleGoldHairline)
+                shape = RoundedCornerShape(14.dp),
+                color = colorScheme.surface,
+                border = BorderStroke(0.75.dp, colorScheme.outline)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "BACKUP & PORTABILITA ARMADIO LOCALE",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TuscanBronze
-                    )
-                    Text(
-                        text = "Esporti tutto il guardaroba locale (capi, foto scontornate e calendario) in un archivio .zip da conservare su Google Drive o trasferire su un nuovo dispositivo.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Backup locale",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Esporta o ripristina l'armadio in .zip",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (backupInProgress) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -290,13 +327,13 @@ fun AtelierSettingsScreen(
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
-                                color = TuscanBronze,
+                                color = colorScheme.secondary,
                                 strokeWidth = 2.dp
                             )
                             Text(
-                                text = "Elaborazione archivio ZIP in corso...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ArchitecturalInk
+                                text = "Elaborazione ZIP...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurface
                             )
                         }
                     }
@@ -307,10 +344,10 @@ fun AtelierSettingsScreen(
                         Button(
                             onClick = { exportBackupLauncher.launch("vestia_backup_armadio.zip") },
                             enabled = !backupInProgress,
-                            shape = RoundedCornerShape(4.dp),
+                            shape = RoundedCornerShape(6.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ArchitecturalInk,
-                                contentColor = OpticalWhite
+                                containerColor = colorScheme.primary,
+                                contentColor = colorScheme.onPrimary
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -320,11 +357,11 @@ fun AtelierSettingsScreen(
                             Icon(
                                 imageVector = Icons.Outlined.CloudUpload,
                                 contentDescription = null,
-                                tint = ChampagneGold,
+                                tint = colorScheme.tertiary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("ESPORTA ZIP", style = MaterialTheme.typography.labelSmall)
+                            Text("Esporta", style = MaterialTheme.typography.labelLarge)
                         }
                         OutlinedButton(
                             onClick = {
@@ -333,8 +370,8 @@ fun AtelierSettingsScreen(
                                 )
                             },
                             enabled = !backupInProgress,
-                            shape = RoundedCornerShape(4.dp),
-                            border = BorderStroke(1.dp, TuscanBronze),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, colorScheme.secondary),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -343,11 +380,11 @@ fun AtelierSettingsScreen(
                             Icon(
                                 imageVector = Icons.Outlined.CloudDownload,
                                 contentDescription = null,
-                                tint = TuscanBronze,
+                                tint = colorScheme.secondary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("RIPRISTINA", style = MaterialTheme.typography.labelSmall, color = ArchitecturalInk)
+                            Text("Ripristina", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSurface)
                         }
                     }
                 }
@@ -358,59 +395,64 @@ fun AtelierSettingsScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                color = ChampagneMist,
-                border = BorderStroke(1.dp, PaleGoldHairline)
+                shape = RoundedCornerShape(14.dp),
+                color = colorScheme.primaryContainer,
+                border = BorderStroke(0.75.dp, colorScheme.outline)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "NOTIFICHE ANDROID & ATELIER CARE",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TuscanBronze
+                        text = "Notifiche",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colorScheme.onPrimaryContainer
                     )
 
                     // Android 13+ Runtime Permission Banner
                     if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(6.dp),
-                            color = OpticalWhite,
-                            border = BorderStroke(1.dp, ChampagneGold)
+                            shape = RoundedCornerShape(10.dp),
+                            color = colorScheme.surface,
+                            border = BorderStroke(0.8.dp, colorScheme.tertiary)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
+                                    modifier = Modifier.weight(1f),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.NotificationsOff,
                                         contentDescription = null,
-                                        tint = TuscanBronze,
+                                        tint = colorScheme.secondary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "Autorizzi le notifiche di sistema per ricevere il Look del Giorno e gli avvisi di riposo fibre.",
-                                        style = MaterialTheme.typography.bodySmall
+                                        text = "Notifiche disattivate",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colorScheme.onSurface
                                     )
                                 }
                                 Button(
                                     onClick = {
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     },
-                                    shape = RoundedCornerShape(4.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ArchitecturalInk),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("request_notifications_button")
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colorScheme.primary,
+                                        contentColor = colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier.testTag("request_notifications_button")
                                 ) {
-                                    Text("ABILITA NOTIFICHE ANDROID", style = MaterialTheme.typography.labelSmall)
+                                    Text("Attiva", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -423,11 +465,11 @@ fun AtelierSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Promemoria Look del Giorno", style = MaterialTheme.typography.titleMedium)
+                            Text("Look del giorno", style = MaterialTheme.typography.titleMedium, color = colorScheme.onPrimaryContainer)
                             Text(
-                                text = "Notifica giornaliera alle ${String.format(java.util.Locale.ITALY, "%02d:00", dailyHour)} per $currentCity",
+                                text = "Ogni giorno alle ${String.format(java.util.Locale.ITALY, "%02d:00", dailyHour)} · $currentCity",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
@@ -436,8 +478,8 @@ fun AtelierSettingsScreen(
                                 onUpdateDailyReminder(checked, dailyHour, 0, currentCity)
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = OpticalWhite,
-                                checkedTrackColor = ArchitecturalInk
+                                checkedThumbColor = colorScheme.onPrimary,
+                                checkedTrackColor = colorScheme.primary
                             ),
                             modifier = Modifier.testTag("daily_reminder_switch")
                         )
@@ -449,21 +491,30 @@ fun AtelierSettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ReminderHours.forEach { hour ->
+                                val selected = dailyHour == hour
                                 FilterChip(
-                                    selected = dailyHour == hour,
+                                    selected = selected,
                                     onClick = { onUpdateDailyReminder(true, hour, 0, currentCity) },
-                                    label = { Text("%02d:00".format(hour), style = MaterialTheme.typography.labelSmall) },
+                                    shape = RoundedCornerShape(50),
+                                    label = { Text("%02d:00".format(hour), style = MaterialTheme.typography.labelMedium) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ArchitecturalInk,
-                                        selectedLabelColor = OpticalWhite,
-                                        containerColor = OpticalWhite
+                                        selectedContainerColor = colorScheme.primary,
+                                        selectedLabelColor = colorScheme.onPrimary,
+                                        containerColor = colorScheme.surface,
+                                        labelColor = colorScheme.onSurface
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = colorScheme.outline.copy(alpha = 0.7f),
+                                        selectedBorderColor = colorScheme.primary
                                     )
                                 )
                             }
                         }
                     }
 
-                    HorizontalDivider(color = PaleGoldHairline)
+                    HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f), thickness = 0.6.dp)
 
                     // Fiber Rest Alerts Toggle
                     Row(
@@ -472,19 +523,19 @@ fun AtelierSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Avvisi Riposo Fibre Nobili", style = MaterialTheme.typography.titleMedium)
+                            Text("Riposo fibre", style = MaterialTheme.typography.titleMedium, color = colorScheme.onPrimaryContainer)
                             Text(
-                                text = "Notifica automatica al termine del ciclo 48h (Cashmere/Lana) o 24h (Seta/Lino).",
+                                text = "Avviso a fine ciclo (24h–48h)",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
                             checked = fiberRestEnabled,
                             onCheckedChange = onUpdateFiberRestAlerts,
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = OpticalWhite,
-                                checkedTrackColor = ArchitecturalInk
+                                checkedThumbColor = colorScheme.onPrimary,
+                                checkedTrackColor = colorScheme.primary
                             ),
                             modifier = Modifier.testTag("fiber_rest_switch")
                         )
@@ -496,15 +547,15 @@ fun AtelierSettingsScreen(
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
                                 onSendTestNotification(
-                                    "Vestia — Look del Giorno ($currentCity)",
-                                    "Il suo abbinamento sartoriale e pronto nell'atelier digitale."
+                                    "Vestia — Look del giorno ($currentCity)",
+                                    "Il tuo abbinamento è pronto."
                                 )
                             }
                         },
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ArchitecturalInk,
-                            contentColor = OpticalWhite
+                            containerColor = colorScheme.primary,
+                            contentColor = colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -514,18 +565,12 @@ fun AtelierSettingsScreen(
                         Icon(
                             imageVector = Icons.Outlined.NotificationsActive,
                             contentDescription = null,
-                            tint = ChampagneGold,
+                            tint = colorScheme.tertiary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("INVIA NOTIFICA DI PROVA", style = MaterialTheme.typography.labelMedium)
+                        Text("Invia test", style = MaterialTheme.typography.labelLarge)
                     }
-
-                    Text(
-                        text = "Nota Push Cloud: le notifiche schedulate locali e il registro cloud Firestore sono attivi subito; per campagne push remote server-side e possibile aggiungere Firebase Cloud Messaging dalla Firebase Console.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
@@ -534,9 +579,9 @@ fun AtelierSettingsScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                color = OpticalWhite,
-                border = BorderStroke(1.dp, PaleGoldHairline)
+                shape = RoundedCornerShape(14.dp),
+                color = colorScheme.surface,
+                border = BorderStroke(0.75.dp, colorScheme.outline)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -545,7 +590,7 @@ fun AtelierSettingsScreen(
                     Text(
                         text = "PROFILO STILE & ARMOCROMIA",
                         style = MaterialTheme.typography.labelMedium,
-                        color = TuscanBronze
+                        color = colorScheme.secondary
                     )
 
                     Row(
@@ -553,90 +598,129 @@ fun AtelierSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ArmocromiaSeason.entries.forEach { season ->
+                            val selected = currentSeason == season
                             FilterChip(
-                                selected = currentSeason == season,
+                                selected = selected,
                                 onClick = { onUpdateSeason(season) },
+                                shape = RoundedCornerShape(50),
                                 label = { Text(season.labelIt, style = MaterialTheme.typography.labelSmall) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ArchitecturalInk,
-                                    selectedLabelColor = OpticalWhite,
-                                    containerColor = WarmAlabaster
+                                    selectedContainerColor = colorScheme.primary,
+                                    selectedLabelColor = colorScheme.onPrimary,
+                                    containerColor = colorScheme.surfaceVariant,
+                                    labelColor = colorScheme.onSurfaceVariant
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    selectedBorderColor = colorScheme.primary
                                 )
                             )
                         }
                     }
 
-                    // Armocromia Palette Preview Strip
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        currentSeason.paletteHexes.forEach { hex ->
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(ColorHarmonyEngine.parseHexColor(hex))
-                                    .border(1.dp, PaleGoldHairline, CircleShape)
-                            )
+                    // Elevated Armocromia Palette Preview Bar
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(0.7.dp, colorScheme.outline, RoundedCornerShape(6.dp))
+                        ) {
+                            currentSeason.paletteHexes.forEach { hex ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .background(ColorHarmonyEngine.parseHexColor(hex))
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = currentSeason.subtitleIt,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = EditorialItalicStyle,
+                            color = colorScheme.onSurfaceVariant
                         )
                     }
 
-                    HorizontalDivider(color = PaleGoldHairline)
+                    HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f), thickness = 0.6.dp)
 
-                    Text("SILHOUETTE & MANICHINO", style = MaterialTheme.typography.labelSmall, color = TuscanBronze)
+                    Text("SILHOUETTE & MANICHINO", style = MaterialTheme.typography.labelSmall, color = colorScheme.secondary)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         BodySilhouette.entries.forEach { sil ->
+                            val selected = currentSilhouette == sil
                             FilterChip(
-                                selected = currentSilhouette == sil,
+                                selected = selected,
                                 onClick = { onUpdateSilhouette(sil) },
+                                shape = RoundedCornerShape(50),
                                 label = { Text(sil.labelIt, style = MaterialTheme.typography.labelSmall) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = TuscanBronze,
-                                    selectedLabelColor = OpticalWhite,
-                                    containerColor = WarmAlabaster
+                                    selectedContainerColor = colorScheme.secondary,
+                                    selectedLabelColor = colorScheme.onSecondary,
+                                    containerColor = colorScheme.surfaceVariant,
+                                    labelColor = colorScheme.onSurfaceVariant
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    selectedBorderColor = colorScheme.secondary
                                 )
                             )
                         }
                         MannequinModel.entries.forEach { model ->
+                            val selected = currentMannequin == model
                             FilterChip(
-                                selected = currentMannequin == model,
+                                selected = selected,
                                 onClick = { onUpdateMannequin(model) },
+                                shape = RoundedCornerShape(50),
                                 label = { Text(model.labelIt, style = MaterialTheme.typography.labelSmall) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ArchitecturalInk,
-                                    selectedLabelColor = OpticalWhite,
-                                    containerColor = WarmAlabaster
+                                    selectedContainerColor = colorScheme.primary,
+                                    selectedLabelColor = colorScheme.onPrimary,
+                                    containerColor = colorScheme.surfaceVariant,
+                                    labelColor = colorScheme.onSurfaceVariant
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    selectedBorderColor = colorScheme.primary
                                 )
                             )
                         }
                     }
 
-                    HorizontalDivider(color = PaleGoldHairline)
+                    HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.7f), thickness = 0.6.dp)
 
-                    Text("CITTA METEO (OPEN-METEO LIVE)", style = MaterialTheme.typography.labelSmall, color = TuscanBronze)
+                    Text("CITTÀ METEO (OPEN-METEO LIVE)", style = MaterialTheme.typography.labelSmall, color = colorScheme.secondary)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         SupportedAtelierCities.forEach { city ->
+                            val selected = currentCity.equals(city.name, ignoreCase = true)
                             FilterChip(
-                                selected = currentCity.equals(city.name, ignoreCase = true),
+                                selected = selected,
                                 onClick = { onUpdateCity(city.name) },
+                                shape = RoundedCornerShape(50),
                                 label = { Text(city.name, style = MaterialTheme.typography.labelSmall) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ArchitecturalInk,
-                                    selectedLabelColor = OpticalWhite,
-                                    containerColor = WarmAlabaster
+                                    selectedContainerColor = colorScheme.primary,
+                                    selectedLabelColor = colorScheme.onPrimary,
+                                    containerColor = colorScheme.surfaceVariant,
+                                    labelColor = colorScheme.onSurfaceVariant
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    selectedBorderColor = colorScheme.primary
                                 )
                             )
                         }
@@ -647,10 +731,9 @@ fun AtelierSettingsScreen(
 
         // Cloud Notification History
         item {
-            Text(
-                text = "REGISTRO NOTIFICHE (${notifications.size})",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary
+            EditorialSectionHeader(
+                eyebrow = "Archivio Avvisi",
+                title = "Registro notifiche (${notifications.size})"
             )
         }
 
@@ -660,7 +743,7 @@ fun AtelierSettingsScreen(
                     Text(
                         text = "Caricamento registro notifiche...",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
@@ -670,7 +753,7 @@ fun AtelierSettingsScreen(
                     Text(
                         text = "Impossibile caricare lo storico notifiche: ${notificationsState.message}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = colorScheme.error,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
@@ -679,14 +762,13 @@ fun AtelierSettingsScreen(
                 item(key = "notif_empty") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        shape = RoundedCornerShape(10.dp),
+                        color = colorScheme.surfaceVariant
                     ) {
                         Text(
                             text = "Nessuna notifica registrata. Invii una notifica di prova o registri un capo indossato.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
                         )
                     }
@@ -699,11 +781,11 @@ fun AtelierSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { if (!notif.read) onMarkNotificationRead(notif.id) },
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (notif.read) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (notif.read) colorScheme.surface else colorScheme.primaryContainer,
                         border = BorderStroke(
-                            1.dp,
-                            if (notif.read) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.tertiary
+                            0.75.dp,
+                            if (notif.read) colorScheme.outline else colorScheme.tertiary
                         )
                     ) {
                         Column(
@@ -717,48 +799,48 @@ fun AtelierSettingsScreen(
                                 Text(
                                     text = NotificationKind.fromRaw(notif.kind).labelIt.uppercase(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
+                                    color = colorScheme.secondary
                                 )
-                            if (!notif.read) {
-                                Text(
-                                    text = "NUOVA",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                if (!notif.read) {
+                                    Text(
+                                        text = "NUOVA",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colorScheme.onSurface
+                                    )
+                                }
                             }
+                            Text(
+                                text = notif.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colorScheme.onSurface
+                            )
+                            Text(
+                                text = notif.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
                         }
-                        Text(
-                            text = notif.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = notif.body,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    }
+                }
+                if (notifications.size > 12) {
+                    item(key = "notif_toggle_all") {
+                        TextButton(
+                            onClick = { showAllNotifications = !showAllNotifications },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (showAllNotifications) {
+                                    "MOSTRA MENO"
+                                } else {
+                                    "MOSTRA TUTTE (${notifications.size})"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.secondary
+                            )
+                        }
                     }
                 }
             }
-            if (notifications.size > 12) {
-                item(key = "notif_toggle_all") {
-                    TextButton(
-                        onClick = { showAllNotifications = !showAllNotifications },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (showAllNotifications) {
-                                "MOSTRA MENO"
-                            } else {
-                                "MOSTRA TUTTE (${notifications.size})"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                }
-            }
-        }
         }
 
         // Privacy Policy & Account Deletion Card (Mandatory for Google Play compliance)
@@ -767,9 +849,9 @@ fun AtelierSettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("privacy_and_account_card"),
-                shape = RoundedCornerShape(8.dp),
-                color = OpticalWhite,
-                border = BorderStroke(1.dp, PaleGoldHairline)
+                shape = RoundedCornerShape(14.dp),
+                color = colorScheme.surface,
+                border = BorderStroke(0.75.dp, colorScheme.outline)
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -778,17 +860,17 @@ fun AtelierSettingsScreen(
                     Text(
                         text = "PRIVACY & GESTIONE ACCOUNT",
                         style = MaterialTheme.typography.labelMedium,
-                        color = TuscanBronze
+                        color = colorScheme.secondary
                     )
                     Text(
                         text = "Consulti l'informativa completa sul trattamento dei dati oppure richieda l'eliminazione immediata e definitiva del suo account, dei capi locali e dei dati cloud.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(
                         onClick = onOpenPrivacyPolicy,
                         shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, PaleGoldHairline),
+                        border = BorderStroke(0.85.dp, colorScheme.outline),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -797,21 +879,21 @@ fun AtelierSettingsScreen(
                         Icon(
                             imageVector = Icons.Outlined.Policy,
                             contentDescription = null,
-                            tint = TuscanBronze,
+                            tint = colorScheme.secondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "INFORMATIVA PRIVACY & SICUREZZA",
                             style = MaterialTheme.typography.labelMedium,
-                            color = ArchitecturalInk
+                            color = colorScheme.onSurface
                         )
                     }
                     OutlinedButton(
                         onClick = { showDeleteAccountDialog = true },
                         enabled = !accountDeleting,
                         shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                        border = BorderStroke(0.85.dp, colorScheme.error.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -820,27 +902,27 @@ fun AtelierSettingsScreen(
                         if (accountDeleting) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                color = MaterialTheme.colorScheme.error,
+                                color = colorScheme.error,
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "ELIMINAZIONE IN CORSO...",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.error
+                                color = colorScheme.error
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteForever,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = colorScheme.error,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "ELIMINA ACCOUNT E TUTTI I DATI",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.error
+                                color = colorScheme.error
                             )
                         }
                     }
@@ -852,19 +934,19 @@ fun AtelierSettingsScreen(
     if (showDeleteAccountDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteAccountDialog = false },
-            containerColor = OpticalWhite,
+            containerColor = colorScheme.surface,
             title = {
                 Text(
                     text = "Eliminare definitivamente l'account?",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = ArchitecturalInk
+                    color = colorScheme.onSurface
                 )
             },
             text = {
                 Text(
-                    text = "Questa azione rimuovera in modo irreversibile il suo profilo Google da Vestia, gli outfit salvati su Firestore, tutte le foto scontornate e l'intero armadio locale sul dispositivo. Consigliamo di esportare prima un backup .ZIP se desidera conservare i suoi capi.",
+                    text = "Questa azione rimuoverà in modo irreversibile il suo profilo Google da Vestia, gli outfit salvati su Firestore, tutte le foto scontornate e l'intero armadio locale sul dispositivo. Consigliamo di esportare prima un backup .ZIP se desidera conservare i suoi capi.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant
                 )
             },
             confirmButton = {
@@ -874,8 +956,8 @@ fun AtelierSettingsScreen(
                         onDeleteAccount()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = OpticalWhite
+                        containerColor = colorScheme.error,
+                        contentColor = colorScheme.onError
                     ),
                     modifier = Modifier.testTag("confirm_delete_account_button")
                 ) {
@@ -884,7 +966,7 @@ fun AtelierSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteAccountDialog = false }) {
-                    Text("ANNULLA", color = TuscanBronze)
+                    Text("ANNULLA", color = colorScheme.secondary)
                 }
             }
         )
