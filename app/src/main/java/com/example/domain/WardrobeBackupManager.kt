@@ -6,9 +6,16 @@ import android.util.Log
 import com.example.data.local.LocalCalendarDao
 import com.example.data.local.LocalGarmentDao
 import com.example.data.local.LocalGarmentEntity
+import com.example.data.local.LocalOutfitDao
+import com.example.data.local.LocalProfileDao
+import com.example.data.local.LocalSavedOutfitEntity
+import com.example.data.local.LocalStyleProfileEntity
 import com.example.data.local.OutfitCalendarEntryEntity
+import com.example.model.ArmocromiaSeason
+import com.example.model.BodySilhouette
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
+import com.example.model.MannequinModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,13 +37,16 @@ private const val MAX_MANIFEST_BYTES = 4 * 1024 * 1024 // 4 MB JSON cap
 private const val MAX_TOTAL_ARCHIVE_BYTES = 200L * 1024L * 1024L // 200 MB Zip Bomb cap
 private const val MAX_GARMENT_RECORDS = 1000
 private const val MAX_CALENDAR_RECORDS = 2000
+private const val MAX_OUTFIT_RECORDS = 1000
 private val ALLOWED_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
 private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
 
 data class BackupSummary(
     val garmentCount: Int,
     val photoCount: Int,
-    val calendarCount: Int
+    val calendarCount: Int,
+    val outfitCount: Int = 0,
+    val profileRestored: Boolean = false
 )
 
 /**
@@ -51,11 +61,15 @@ object WardrobeBackupManager {
         destinationUri: Uri,
         userId: String,
         garmentDao: LocalGarmentDao,
-        calendarDao: LocalCalendarDao
+        calendarDao: LocalCalendarDao,
+        profileDao: LocalProfileDao? = null,
+        outfitDao: LocalOutfitDao? = null
     ): Result<BackupSummary> = withContext(Dispatchers.IO) {
         try {
             val garments = garmentDao.getGarmentsForUserOnce(userId)
             val calendarEntries = calendarDao.getEntriesForUserOnce(userId)
+            val profile = profileDao?.getProfileOnce(userId)
+            val outfits = outfitDao?.getOutfitsForUserOnce(userId).orEmpty()
 
             val garmentsJson = JSONArray()
             val filesToArchive = linkedMapOf<String, File>()
@@ -120,11 +134,49 @@ object WardrobeBackupManager {
                 )
             }
 
+            val outfitsJson = JSONArray()
+            outfits.forEach { o ->
+                outfitsJson.put(
+                    JSONObject()
+                        .put("id", o.id)
+                        .put("title", o.title)
+                        .put("occasion", o.occasion)
+                        .put("garmentIdsCsv", o.garmentIdsCsv)
+                        .put("harmonyScore", o.harmonyScore)
+                        .put("harmonyType", o.harmonyType)
+                        .put("weatherSummary", o.weatherSummary)
+                        .put("stylistNote", o.stylistNote)
+                        .put("wornCount", o.wornCount)
+                        .put("createdAtMillis", o.createdAtMillis)
+                        .put("updatedAtMillis", o.updatedAtMillis)
+                )
+            }
+
             val manifest = JSONObject()
-                .put("schemaVersion", 2)
+                .put("schemaVersion", 3)
                 .put("exportedAtMillis", System.currentTimeMillis())
                 .put("garments", garmentsJson)
                 .put("calendarEntries", calendarJson)
+                .put("outfits", outfitsJson)
+
+            if (profile != null) {
+                manifest.put(
+                    "profile",
+                    JSONObject()
+                        .put("displayName", profile.displayName)
+                        .put("email", profile.email ?: JSONObject.NULL)
+                        .put("season", profile.season)
+                        .put("silhouette", profile.silhouette)
+                        .put("mannequinModel", profile.mannequinModel)
+                        .put("city", profile.city)
+                        .put("dailyReminderEnabled", profile.dailyReminderEnabled)
+                        .put("dailyReminderHour", profile.dailyReminderHour)
+                        .put("dailyReminderMinute", profile.dailyReminderMinute)
+                        .put("fiberRestAlertsEnabled", profile.fiberRestAlertsEnabled)
+                        .put("createdAtMillis", profile.createdAtMillis)
+                        .put("updatedAtMillis", profile.updatedAtMillis)
+                )
+            }
 
             // Build ZIP into a temporary cache file first so destinationUri is never left half-written.
             val tempZip = File(context.cacheDir, "vestia_export_${UUID.randomUUID().toString().take(8)}.zip")
@@ -165,7 +217,9 @@ object WardrobeBackupManager {
                 BackupSummary(
                     garmentCount = garments.size,
                     photoCount = filesToArchive.size,
-                    calendarCount = calendarEntries.size
+                    calendarCount = calendarEntries.size,
+                    outfitCount = outfits.size,
+                    profileRestored = profile != null
                 )
             )
         } catch (e: CancellationException) {
@@ -181,7 +235,9 @@ object WardrobeBackupManager {
         sourceUri: Uri,
         userId: String,
         garmentDao: LocalGarmentDao,
-        calendarDao: LocalCalendarDao
+        calendarDao: LocalCalendarDao,
+        profileDao: LocalProfileDao? = null,
+        outfitDao: LocalOutfitDao? = null
     ): Result<BackupSummary> = withContext(Dispatchers.IO) {
         val stagingDir = File(context.cacheDir, "backup_stage_${UUID.randomUUID().toString().take(8)}")
         try {
@@ -343,11 +399,80 @@ object WardrobeBackupManager {
                 calendarDao.insertAll(calendarEntities)
             }
 
+            var restoredOutfitsCount = 0
+            if (outfitDao != null) {
+                val outfitsJson = root.optJSONArray("outfits") ?: JSONArray()
+                val outfitLimit = minOf(outfitsJson.length(), MAX_OUTFIT_RECORDS)
+                val outfitEntities = mutableListOf<LocalSavedOutfitEntity>()
+                for (i in 0 until outfitLimit) {
+                    val obj = outfitsJson.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim().take(64)
+                    val title = obj.optString("title").trim().ifBlank { "Look Atelier" }.take(100)
+                    val garmentIdsCsv = obj.optString("garmentIdsCsv", "")
+                        .split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                        .take(10)
+                        .joinToString(",")
+                    if (id.isEmpty() || garmentIdsCsv.isEmpty()) continue
+                    outfitEntities.add(
+                        LocalSavedOutfitEntity(
+                            id = id,
+                            userId = userId,
+                            title = title,
+                            occasion = obj.optString("occasion", "Quotidiano Sartoriale").trim().ifBlank { "Quotidiano Sartoriale" }.take(60),
+                            garmentIdsCsv = garmentIdsCsv,
+                            harmonyScore = obj.optInt("harmonyScore", 88).coerceIn(0, 100),
+                            harmonyType = obj.optString("harmonyType", "Neutro Architettonico").trim().ifBlank { "Neutro Architettonico" }.take(50),
+                            weatherSummary = obj.optString("weatherSummary", "").trim().take(120),
+                            stylistNote = obj.optString("stylistNote", "").trim().take(500),
+                            wornCount = obj.optInt("wornCount", 0).coerceIn(0, 10_000),
+                            createdAtMillis = readOptionalPositiveLong(obj, "createdAtMillis") ?: now,
+                            updatedAtMillis = readOptionalPositiveLong(obj, "updatedAtMillis") ?: now
+                        )
+                    )
+                }
+                if (outfitEntities.isNotEmpty()) {
+                    outfitDao.insertAll(outfitEntities)
+                    restoredOutfitsCount = outfitEntities.size
+                }
+            }
+
+            var profileRestored = false
+            val profileObj = root.optJSONObject("profile")
+            if (profileDao != null && profileObj != null) {
+                val safeEmail = profileObj.optString("email", "")
+                    .trim()
+                    .take(120)
+                    .takeIf { it.isNotBlank() && it != "null" }
+                profileDao.upsertProfile(
+                    LocalStyleProfileEntity(
+                        userId = userId,
+                        displayName = profileObj.optString("displayName", "Ospite Atelier").trim().ifBlank { "Ospite Atelier" }.take(80),
+                        email = safeEmail,
+                        season = ArmocromiaSeason.fromRaw(profileObj.optString("season", "UNIVERSAL")).name,
+                        silhouette = BodySilhouette.fromRaw(profileObj.optString("silhouette", "TAILORED")).name,
+                        mannequinModel = MannequinModel.fromRaw(profileObj.optString("mannequinModel", "FEMME")).name,
+                        city = profileObj.optString("city", "Milano").trim().ifBlank { "Milano" }.take(80),
+                        dailyReminderEnabled = profileObj.optBoolean("dailyReminderEnabled", true),
+                        dailyReminderHour = profileObj.optInt("dailyReminderHour", 8).coerceIn(0, 23),
+                        dailyReminderMinute = profileObj.optInt("dailyReminderMinute", 0).coerceIn(0, 59),
+                        fiberRestAlertsEnabled = profileObj.optBoolean("fiberRestAlertsEnabled", true),
+                        createdAtMillis = readOptionalPositiveLong(profileObj, "createdAtMillis") ?: now,
+                        updatedAtMillis = readOptionalPositiveLong(profileObj, "updatedAtMillis") ?: now
+                    )
+                )
+                profileRestored = true
+            }
+
             Result.success(
                 BackupSummary(
                     garmentCount = entities.size,
                     photoCount = restoredFiles.size,
-                    calendarCount = calendarEntities.size
+                    calendarCount = calendarEntities.size,
+                    outfitCount = restoredOutfitsCount,
+                    profileRestored = profileRestored
                 )
             )
         } catch (e: CancellationException) {

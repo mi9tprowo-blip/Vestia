@@ -20,9 +20,11 @@ import com.example.model.BatchImportProgress
 import com.example.model.BodySilhouette
 import com.example.model.DailyLookRecommendation
 import com.example.model.Garment
+import com.example.model.GarmentCaptureMode
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
 import com.example.model.GarmentStyleTag
+import com.example.model.GarmentVisionAnalysisResult
 import com.example.model.GarmentVisionDraft
 import com.example.model.MannequinModel
 import com.example.model.NotificationKind
@@ -186,7 +188,13 @@ class VestiaViewModel(
     private val _stylistError = MutableStateFlow<String?>(null)
     val stylistError: StateFlow<String?> = _stylistError.asStateFlow()
 
-    // Garment Vision Auto-Cataloging state
+    // Garment Vision Auto-Cataloging state (single, partial, closeup, and multi-item worn photos)
+    private val _visionAnalysis = MutableStateFlow<GarmentVisionAnalysisResult?>(null)
+    val visionAnalysis: StateFlow<GarmentVisionAnalysisResult?> = _visionAnalysis.asStateFlow()
+
+    private val _selectedVisionIndex = MutableStateFlow(0)
+    val selectedVisionIndex: StateFlow<Int> = _selectedVisionIndex.asStateFlow()
+
     private val _visionDraft = MutableStateFlow<GarmentVisionDraft?>(null)
     val visionDraft: StateFlow<GarmentVisionDraft?> = _visionDraft.asStateFlow()
 
@@ -573,8 +581,6 @@ class VestiaViewModel(
                     val bitmap = GarmentCutoutEngine.decodeSoftwareBitmapAsync(appContext, uri)
                         ?: return@forEachIndexed
                     try {
-                        val cutout = GarmentCutoutEngine.extractGarmentCutout(appContext, bitmap)
-
                         var name = "Capo Importato ${index + 1}"
                         var category = GarmentCategory.TOP
                         var subcategory = "Capo Atelier"
@@ -585,28 +591,48 @@ class VestiaViewModel(
                         var formality = 6
                         var thermal = 3
                         var care = "Seguire etichetta fibra e riporre su gruccia sagomata."
-                        var notes = cutout.statusNote
+                        var notes = ""
                         var tags = emptyList<String>()
+                        var detectedDraft: GarmentVisionDraft? = null
 
                         try {
-                            val draft = stylistRepository.analyzeGarmentPhoto(bitmap)
-                            if (draft.name.isNotBlank()) name = draft.name
-                            category = draft.category
-                            if (draft.subcategory.isNotBlank()) subcategory = draft.subcategory
-                            if (draft.fabric.isNotBlank()) fabric = draft.fabric
-                            hex = draft.colorHex
-                            if (draft.colorName.isNotBlank()) colorName = draft.colorName
-                            season = draft.season
-                            formality = draft.formality
-                            thermal = draft.thermalWeight
-                            if (draft.careGuide.isNotBlank()) care = draft.careGuide
-                            if (draft.editorialNotes.isNotBlank()) notes = draft.editorialNotes
-                            tags = draft.styleTags
+                            val analysis = stylistRepository.analyzeGarmentPhotoDetailed(
+                                bitmap = bitmap,
+                                captureMode = GarmentCaptureMode.SINGLE
+                            )
+                            val draft = analysis.primaryItem
+                            if (draft != null) {
+                                detectedDraft = draft
+                                if (draft.name.isNotBlank()) name = draft.name
+                                category = draft.category
+                                if (draft.subcategory.isNotBlank()) subcategory = draft.subcategory
+                                if (draft.fabric.isNotBlank()) fabric = draft.fabric
+                                hex = draft.colorHex
+                                if (draft.colorName.isNotBlank()) colorName = draft.colorName
+                                season = draft.season
+                                formality = draft.formality
+                                thermal = draft.thermalWeight
+                                if (draft.careGuide.isNotBlank()) care = draft.careGuide
+                                if (draft.editorialNotes.isNotBlank()) notes = draft.editorialNotes
+                                tags = draft.styleTags
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             Log.w(VM_TAG, "Batch import AI analysis fallback for item ${index + 1}", e)
                         }
+
+                        val cutout = if (detectedDraft != null && detectedDraft.visibility.prefersCroppedCard()) {
+                            GarmentCutoutEngine.cropAndExtractGarment(
+                                context = appContext,
+                                sourceBitmap = bitmap,
+                                cropBox = detectedDraft.cropBox,
+                                runCutoutOnCrop = false
+                            )
+                        } else {
+                            GarmentCutoutEngine.extractGarmentCutout(appContext, bitmap)
+                        }
+                        if (notes.isBlank()) notes = cutout.statusNote
 
                         val finalTags = GarmentStyleTag.normalize(tags).ifEmpty {
                             GarmentStyleTag.deriveBaselineTags(formality, season, thermal)
@@ -1170,7 +1196,10 @@ class VestiaViewModel(
             try {
                 repository.exportLocalBackupZip(appContext, destinationUri)
                     .onSuccess { summary ->
-                        _statusMessage.value = "Backup esportato: ${summary.garmentCount} capi, ${summary.photoCount} foto e ${summary.calendarCount} giorni."
+                        val profileNote = if (summary.profileRestored) " e profilo" else ""
+                        _statusMessage.value =
+                            "Backup esportato: ${summary.garmentCount} capi, ${summary.photoCount} foto, " +
+                                "${summary.outfitCount} outfit, ${summary.calendarCount} giorni$profileNote."
                     }
                     .onFailure { err ->
                         _statusMessage.value = err.localizedMessage ?: "Esportazione backup non riuscita."
@@ -1189,7 +1218,10 @@ class VestiaViewModel(
             try {
                 repository.importLocalBackupZip(appContext, sourceUri)
                     .onSuccess { summary ->
-                        _statusMessage.value = "Ripristino completato: ${summary.garmentCount} capi e ${summary.photoCount} foto importate."
+                        val profileNote = if (summary.profileRestored) " e profilo" else ""
+                        _statusMessage.value =
+                            "Ripristino completato: ${summary.garmentCount} capi, ${summary.photoCount} foto, " +
+                                "${summary.outfitCount} outfit$profileNote."
                     }
                     .onFailure { err ->
                         _statusMessage.value = err.localizedMessage ?: "Ripristino backup non riuscito."
@@ -1418,15 +1450,26 @@ class VestiaViewModel(
         }
     }
 
-    fun autoCatalogGarmentFromPhoto(bitmap: Bitmap) {
+    fun autoCatalogGarmentFromPhoto(
+        bitmap: Bitmap,
+        captureMode: GarmentCaptureMode = GarmentCaptureMode.SINGLE
+    ) {
         if (_visionLoading.value) return
         _visionLoading.value = true
         _visionError.value = null
 
         viewModelScope.launch {
             try {
-                val draft = stylistRepository.analyzeGarmentPhoto(bitmap)
-                _visionDraft.value = draft
+                val analysis = stylistRepository.analyzeGarmentPhotoDetailed(
+                    bitmap = bitmap,
+                    captureMode = captureMode
+                )
+                _visionAnalysis.value = analysis
+                _selectedVisionIndex.value = 0
+                _visionDraft.value = analysis.primaryItem
+                if (analysis.primaryItem == null) {
+                    _visionError.value = "Nessun capo riconosciuto nella foto. Prova con un'altra inquadratura."
+                }
             } catch (e: TimeoutCancellationException) {
                 Log.e(VM_TAG, "Garment vision cataloging timed out", e)
                 _visionError.value = "Analisi Gemini Vision scaduta dopo 60 secondi."
@@ -1441,7 +1484,16 @@ class VestiaViewModel(
         }
     }
 
+    fun selectVisionDraftIndex(index: Int) {
+        val items = _visionAnalysis.value?.items ?: return
+        if (index !in items.indices) return
+        _selectedVisionIndex.value = index
+        _visionDraft.value = items[index]
+    }
+
     fun clearVisionDraft() {
+        _visionAnalysis.value = null
+        _selectedVisionIndex.value = 0
         _visionDraft.value = null
         _visionError.value = null
     }

@@ -144,6 +144,8 @@ fun VestiaAppScaffold(
     val stylistMessages by viewModel.stylistMessages.collectAsStateWithLifecycle()
     val stylistLoading by viewModel.stylistLoading.collectAsStateWithLifecycle()
     val stylistError by viewModel.stylistError.collectAsStateWithLifecycle()
+    val visionAnalysis by viewModel.visionAnalysis.collectAsStateWithLifecycle()
+    val selectedVisionIndex by viewModel.selectedVisionIndex.collectAsStateWithLifecycle()
     val visionDraft by viewModel.visionDraft.collectAsStateWithLifecycle()
     val visionLoading by viewModel.visionLoading.collectAsStateWithLifecycle()
     val visionError by viewModel.visionError.collectAsStateWithLifecycle()
@@ -570,10 +572,15 @@ fun VestiaAppScaffold(
         ) {
             AddGarmentSheetContent(
                 visionDraft = visionDraft,
+                visionAnalysis = visionAnalysis,
+                selectedVisionIndex = selectedVisionIndex,
                 visionLoading = visionLoading,
                 visionError = visionError,
                 editingGarment = targetEdit,
-                onAnalyzePhoto = { bitmap -> viewModel.autoCatalogGarmentFromPhoto(bitmap) },
+                onSelectDetectedItem = { idx -> viewModel.selectVisionDraftIndex(idx) },
+                onAnalyzePhoto = { bitmap, captureMode ->
+                    viewModel.autoCatalogGarmentFromPhoto(bitmap, captureMode)
+                },
                 onSave = { name, category, subcategory, fabric, brand, colorHex, colorName, season, formality, thermalWeight, careGuide, editorialNotes, photoUri, styleTags ->
                     if (targetEdit != null) {
                         viewModel.updateGarment(

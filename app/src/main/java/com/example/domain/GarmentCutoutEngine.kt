@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.example.model.NormalizedCropBox
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
@@ -233,6 +234,122 @@ object GarmentCutoutEngine {
     }
 
     /**
+     * Two-tier helper for partial, closeup, or worn/multi-item garment photos:
+     * 1) Crops the source bitmap using the AI-suggested normalized bounding box (if valid).
+     * 2) Saves a clean cropped card JPEG (never mangled by forced segmentation on worn/partial shots).
+     * 3) Optionally runs ML Kit on-device cutout on the cropped region when requested.
+     */
+    suspend fun cropAndExtractGarment(
+        context: Context,
+        sourceBitmap: Bitmap,
+        cropBox: NormalizedCropBox?,
+        runCutoutOnCrop: Boolean = false
+    ): GarmentCutoutResult = withContext(Dispatchers.Default) {
+        val cutoutsDir = File(context.filesDir, "cutouts").apply { mkdirs() }
+        val token = UUID.randomUUID().toString().take(12)
+        val normalized = normalizeBitmap(sourceBitmap)
+        val ownsNormalized = normalized !== sourceBitmap
+
+        val bounds = cropBox
+            ?.takeUnless { it.isNearlyFullFrame() }
+            ?.toPixelBounds(normalized.width, normalized.height, paddingFraction = 0.04f)
+        val cropped = if (bounds != null) {
+            Bitmap.createBitmap(normalized, bounds.left, bounds.top, bounds.width, bounds.height)
+        } else {
+            normalized
+        }
+        val ownsCropped = cropped !== normalized
+
+        val cropFile = File(cutoutsDir, "crop_$token.jpg")
+        withContext(Dispatchers.IO) {
+            FileOutputStream(cropFile).use { out ->
+                cropped.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+        }
+        val cropUri = Uri.fromFile(cropFile)
+
+        try {
+            if (!runCutoutOnCrop) {
+                val note = if (bounds != null) {
+                    "Card ritagliata sull'area del capo rilevato."
+                } else {
+                    "Foto salvata intera senza scontorno forzato."
+                }
+                return@withContext GarmentCutoutResult(
+                    cutoutUri = cropUri,
+                    originalUri = cropUri,
+                    wasCutOut = false,
+                    statusNote = note
+                )
+            }
+
+            val inputImage = InputImage.fromBitmap(cropped, 0)
+            val result = withTimeout(MLKIT_TIMEOUT_MS) {
+                segmenter.process(inputImage).await()
+            }
+            val foreground = result.foregroundBitmap
+            if (foreground != null) {
+                val trimmed = trimTransparentBounds(foreground, paddingPx = 6)
+                if (trimmed != null) {
+                    if (trimmed !== foreground && !foreground.isRecycled) {
+                        foreground.recycle()
+                    }
+                    try {
+                        val cutoutFile = File(cutoutsDir, "cutout_$token.png")
+                        withContext(Dispatchers.IO) {
+                            FileOutputStream(cutoutFile).use { out ->
+                                trimmed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                            }
+                        }
+                        return@withContext GarmentCutoutResult(
+                            cutoutUri = Uri.fromFile(cutoutFile),
+                            originalUri = cropUri,
+                            wasCutOut = true,
+                            statusNote = if (bounds != null) {
+                                "Capo ritagliato e scontornato con ML Kit."
+                            } else {
+                                "Sfondo rimosso automaticamente con ML Kit on-device."
+                            }
+                        )
+                    } finally {
+                        if (!trimmed.isRecycled) trimmed.recycle()
+                    }
+                } else if (!foreground.isRecycled) {
+                    foreground.recycle()
+                }
+            }
+
+            GarmentCutoutResult(
+                cutoutUri = cropUri,
+                originalUri = cropUri,
+                wasCutOut = false,
+                statusNote = if (bounds != null) {
+                    "Area del capo salvata come card pulita."
+                } else {
+                    "Soggetto non separabile nettamente: foto salvata intera."
+                }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(CUTOUT_TAG, "Cropped ML Kit segmentation unavailable; keeping clean crop card", e)
+            GarmentCutoutResult(
+                cutoutUri = cropUri,
+                originalUri = cropUri,
+                wasCutOut = false,
+                statusNote = if (bounds != null) {
+                    "Area del capo salvata come card ritagliata."
+                } else {
+                    "Ritaglio automatico non disponibile: foto salvata intera."
+                }
+            )
+        } finally {
+            if (ownsCropped && !cropped.isRecycled) cropped.recycle()
+            if (ownsNormalized && !normalized.isRecycled) normalized.recycle()
+        }
+    }
+
+    /**
      * Persists a manually refined transparent cutout Bitmap (after touch-eraser touch-up)
      * as a fresh PNG in app-private storage so Coil and Filament reload it cleanly.
      */
@@ -337,6 +454,7 @@ object GarmentCutoutEngine {
                     File(parent, "cutout_$token.png").takeIf { it.exists() }?.delete()
                     File(parent, "cutout_edit_$token.png").takeIf { it.exists() }?.delete()
                     File(parent, "orig_$token.jpg").takeIf { it.exists() }?.delete()
+                    File(parent, "crop_$token.jpg").takeIf { it.exists() }?.delete()
                 }
             }
         } catch (e: Exception) {
@@ -349,6 +467,7 @@ object GarmentCutoutEngine {
             .removePrefix("cutout_edit_")
             .removePrefix("cutout_")
             .removePrefix("orig_")
+            .removePrefix("crop_")
             .substringBefore(".")
     }
 

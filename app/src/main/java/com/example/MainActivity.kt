@@ -108,7 +108,13 @@ private fun VestiaRootApp(
                         val db = FirebaseFirestore.getInstance(databaseId)
                         val localDb = LocalWardrobeDatabase.getInstance(app)
                         VestiaViewModel(
-                            repository = VestiaRepository(db, localDb.localGarmentDao(), localDb.localCalendarDao()),
+                            repository = VestiaRepository(
+                                db = db,
+                                localGarmentDao = localDb.localGarmentDao(),
+                                localCalendarDao = localDb.localCalendarDao(),
+                                localProfileDao = localDb.localProfileDao(),
+                                localOutfitDao = localDb.localOutfitDao()
+                            ),
                             stylistRepository = GeminiStylistRepository(),
                             weatherService = WeatherService(),
                             currentUserId = uid,

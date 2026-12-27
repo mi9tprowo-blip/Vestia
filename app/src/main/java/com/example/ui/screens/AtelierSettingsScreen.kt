@@ -315,7 +315,7 @@ fun AtelierSettingsScreen(
                             color = colorScheme.onSurface
                         )
                         Text(
-                            text = "Esporta o ripristina l'armadio in .zip",
+                            text = "Armadio, outfit e profilo in .zip",
                             style = MaterialTheme.typography.bodySmall,
                             color = colorScheme.onSurfaceVariant
                         )

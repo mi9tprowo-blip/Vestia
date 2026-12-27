@@ -29,7 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,15 +61,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.domain.ColorHarmonyEngine
 import com.example.domain.GarmentCutoutEngine
 import com.example.domain.GarmentCutoutResult
+import com.example.model.GarmentCaptureMode
 import com.example.model.GarmentCategory
 import com.example.model.GarmentSeason
 import com.example.model.GarmentStyleTag
+import com.example.model.GarmentVisibility
+import com.example.model.GarmentVisionAnalysisResult
 import com.example.model.GarmentVisionDraft
+import com.example.ui.components.VestiaSegmentedControl
 import com.example.ui.theme.ArchitecturalInk
 import com.example.ui.theme.AtelierSage
 import com.example.ui.theme.ChampagneGold
@@ -103,9 +111,12 @@ private val NobleFabrics = listOf(
 @Composable
 fun AddGarmentSheetContent(
     visionDraft: GarmentVisionDraft?,
+    visionAnalysis: GarmentVisionAnalysisResult? = null,
+    selectedVisionIndex: Int = 0,
     visionLoading: Boolean,
     visionError: String?,
-    onAnalyzePhoto: (Bitmap) -> Unit,
+    onSelectDetectedItem: (Int) -> Unit = {},
+    onAnalyzePhoto: (Bitmap, GarmentCaptureMode) -> Unit,
     editingGarment: com.example.model.Garment? = null,
     onSave: (
         name: String,
@@ -127,7 +138,9 @@ fun AddGarmentSheetContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isEditing = editingGarment != null
+    val colorScheme = MaterialTheme.colorScheme
 
+    var captureMode by rememberSaveable(editingGarment?.id) { mutableStateOf(GarmentCaptureMode.SINGLE) }
     var name by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.name ?: "") }
     var category by rememberSaveable(editingGarment?.id) {
         mutableStateOf(editingGarment?.let { GarmentCategory.fromRaw(it.category) } ?: GarmentCategory.TOP)
@@ -154,19 +167,25 @@ fun AddGarmentSheetContent(
     var tagsAutoAssigned by remember(editingGarment?.id) { mutableStateOf(false) }
 
     var existingPhotoUri by rememberSaveable(editingGarment?.id) { mutableStateOf(editingGarment?.photoUri) }
+    var lastSourcePhotoUri by rememberSaveable(editingGarment?.id) { mutableStateOf<String?>(null) }
     var cutoutResult by remember(editingGarment?.id) { mutableStateOf<GarmentCutoutResult?>(null) }
-    var useCutoutVersion by rememberSaveable(editingGarment?.id) { mutableStateOf(true) }
+    var croppedCardResult by remember(editingGarment?.id) { mutableStateOf<GarmentCutoutResult?>(null) }
+    // 0 = Ritaglio/Cutout, 1 = Card pulita (crop), 2 = Originale
+    var selectedPhotoVariant by rememberSaveable(editingGarment?.id) { mutableStateOf(0) }
     var cutoutLoading by remember { mutableStateOf(false) }
     var photoLoadError by remember { mutableStateOf<String?>(null) }
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     val selectedPhotoUri: String? = when {
-        cutoutResult != null && useCutoutVersion -> cutoutResult!!.cutoutUri.toString()
-        cutoutResult != null -> cutoutResult!!.originalUri.toString()
+        selectedPhotoVariant == 1 && croppedCardResult != null -> croppedCardResult!!.cutoutUri.toString()
+        selectedPhotoVariant == 0 && cutoutResult != null -> cutoutResult!!.cutoutUri.toString()
+        selectedPhotoVariant == 2 && cutoutResult != null -> cutoutResult!!.originalUri.toString()
+        croppedCardResult != null -> croppedCardResult!!.cutoutUri.toString()
+        cutoutResult != null -> cutoutResult!!.cutoutUri.toString()
         else -> existingPhotoUri
     }
 
-    LaunchedEffect(visionDraft) {
+    LaunchedEffect(visionDraft, lastSourcePhotoUri) {
         if (visionDraft != null) {
             name = visionDraft.name
             category = visionDraft.category
@@ -181,21 +200,58 @@ fun AddGarmentSheetContent(
             editorialNotes = visionDraft.editorialNotes
             selectedTags = visionDraft.styleTags
             tagsAutoAssigned = visionDraft.styleTags.isNotEmpty()
+
+            // Two-tier crop card generation whenever the draft is partial/closeup/worn or specifies a cropBox
+            val sourceUriStr = lastSourcePhotoUri
+            val needsCropCard = visionDraft.visibility.prefersCroppedCard() ||
+                (visionDraft.cropBox != null && !visionDraft.cropBox.isNearlyFullFrame())
+            if (sourceUriStr != null && needsCropCard) {
+                val srcBitmap = com.example.ui.util.loadBitmapFromUriAsync(context, Uri.parse(sourceUriStr))
+                if (srcBitmap != null) {
+                    try {
+                        val card = GarmentCutoutEngine.cropAndExtractGarment(
+                            context = context,
+                            sourceBitmap = srcBitmap,
+                            cropBox = visionDraft.cropBox,
+                            runCutoutOnCrop = false
+                        )
+                        croppedCardResult = card
+                        selectedPhotoVariant = 1
+                    } finally {
+                        if (!srcBitmap.isRecycled) srcBitmap.recycle()
+                    }
+                }
+            } else {
+                croppedCardResult = null
+                selectedPhotoVariant = if (cutoutResult?.wasCutOut == true) 0 else 2
+            }
         }
     }
 
     val processSelectedPhoto: (Uri) -> Unit = { uri ->
+        val activeMode = captureMode
         scope.launch {
             cutoutLoading = true
             photoLoadError = null
+            croppedCardResult = null
             val bitmap = com.example.ui.util.loadBitmapFromUriAsync(context, uri)
             if (bitmap != null) {
                 // Separate immutable copy for concurrent Gemini Vision analysis so neither task interferes
                 val analysisCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                onAnalyzePhoto(analysisCopy)
-                val result = GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
+                onAnalyzePhoto(analysisCopy, activeMode)
+                val result = if (activeMode == GarmentCaptureMode.SINGLE) {
+                    GarmentCutoutEngine.extractGarmentCutout(context, bitmap)
+                } else {
+                    GarmentCutoutEngine.cropAndExtractGarment(
+                        context = context,
+                        sourceBitmap = bitmap,
+                        cropBox = null,
+                        runCutoutOnCrop = false
+                    )
+                }
                 cutoutResult = result
-                useCutoutVersion = result.wasCutOut
+                lastSourcePhotoUri = result.originalUri.toString()
+                selectedPhotoVariant = if (activeMode == GarmentCaptureMode.SINGLE && result.wasCutOut) 0 else 2
                 existingPhotoUri = result.cutoutUri.toString()
                 if (!bitmap.isRecycled) bitmap.recycle()
             } else {
@@ -232,34 +288,50 @@ fun AddGarmentSheetContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = if (isEditing) "MODIFICA CAPO" else "CATALOGAZIONE CAPO",
+            text = if (isEditing) "Modifica capo" else "Catalogazione capo",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.secondary
+            color = colorScheme.secondary
         )
         Text(
-            text = if (isEditing) "Aggiorna Capo in Atelier" else "Nuovo Capo in Atelier",
+            text = if (isEditing) "Aggiorna capo" else "Nuovo capo",
             style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            color = colorScheme.onSurface
         )
         if (photoLoadError != null) {
             Text(
                 text = photoLoadError!!,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
+                color = colorScheme.error
             )
         }
 
-        // Photo Picker + ML Kit On-Device Cutout + Gemini Vision Card
+        // Photo Picker + Guided Mode + ML Kit / Crop Card + Gemini Vision
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
-            color = ChampagneMist,
-            border = BorderStroke(1.dp, PaleGoldHairline)
+            shape = RoundedCornerShape(10.dp),
+            color = colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Capture mode selector
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VestiaSegmentedControl(
+                        options = GarmentCaptureMode.entries,
+                        selectedOption = captureMode,
+                        labelProvider = { it.labelIt },
+                        onSelect = { captureMode = it },
+                        testTagPrefix = "capture_mode_"
+                    )
+                    Text(
+                        text = captureMode.hintIt,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -267,81 +339,229 @@ fun AddGarmentSheetContent(
                     if (selectedPhotoUri != null || cutoutLoading) {
                         Box(
                             modifier = Modifier
-                                .size(82.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(OpticalWhite)
-                                .border(1.dp, ChampagneGold, RoundedCornerShape(6.dp)),
+                                .size(86.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colorScheme.surface)
+                                .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             if (cutoutLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(22.dp),
-                                    color = TuscanBronze,
+                                    color = colorScheme.secondary,
                                     strokeWidth = 2.dp
                                 )
                             } else if (selectedPhotoUri != null) {
                                 AsyncImage(
                                     model = selectedPhotoUri,
-                                    contentDescription = "Anteprima capo scontornato",
-                                    contentScale = ContentScale.Fit,
+                                    contentDescription = "Anteprima capo",
+                                    contentScale = if (selectedPhotoVariant == 0 && cutoutResult?.wasCutOut == true) {
+                                        ContentScale.Fit
+                                    } else {
+                                        ContentScale.Crop
+                                    },
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(4.dp)
+                                        .padding(if (selectedPhotoVariant == 0 && cutoutResult?.wasCutOut == true) 4.dp else 0.dp)
                                 )
                             }
                         }
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "Scontorno ML Kit + Gemini Vision",
+                            text = if (visionLoading) "Analisi in corso..." else "Riconoscimento smart",
                             style = MaterialTheme.typography.titleMedium,
-                            color = ArchitecturalInk
+                            color = colorScheme.onSurface
                         )
                         Text(
-                            text = "Rimuove lo sfondo sul telefono con ML Kit e compila fibra, colore e cura con Gemini.",
+                            text = when (captureMode) {
+                                GarmentCaptureMode.SINGLE -> "Scontorno locale e scheda automatica."
+                                GarmentCaptureMode.WORN -> "Estrae più capi da una foto indossata."
+                                GarmentCaptureMode.CLOSEUP -> "Riconosce anche foto parziali o tessuti."
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                // Cutout vs Original Toggle when ML Kit succeeded
-                val res = cutoutResult
-                if (res != null && !cutoutLoading) {
-                    Text(
-                        text = res.statusNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (res.wasCutOut) AtelierSage else TuscanBronze
-                    )
-                    if (res.wasCutOut) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = useCutoutVersion,
-                                onClick = { useCutoutVersion = true },
-                                label = { Text("SCONTORNATO ML KIT", style = MaterialTheme.typography.labelSmall) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ContentCut,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
+                // Multi-item picker when Gemini detected multiple garments (e.g., worn/half-body outfit photo)
+                val detectedItems = visionAnalysis?.items.orEmpty()
+                if (detectedItems.size > 1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "${detectedItems.size} capi rilevati",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.secondary
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            detectedItems.forEachIndexed { idx, item ->
+                                val selected = idx == selectedVisionIndex
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectDetectedItem(idx) },
+                                    label = {
+                                        Text(
+                                            text = "${item.category.labelIt} · ${item.confidence}%",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = colorScheme.primary,
+                                        selectedLabelColor = colorScheme.onPrimary,
+                                        containerColor = colorScheme.surface
                                     )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ArchitecturalInk,
-                                    selectedLabelColor = OpticalWhite,
-                                    selectedLeadingIconColor = ChampagneGold,
-                                    containerColor = OpticalWhite
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Variant toggle (Cutout / Cropped Card / Original)
+                val res = cutoutResult
+                val cropCard = croppedCardResult
+                if ((res != null || cropCard != null) && !cutoutLoading) {
+                    val statusText = when {
+                        selectedPhotoVariant == 1 && cropCard != null -> cropCard.statusNote
+                        res != null -> res.statusNote
+                        else -> ""
+                    }
+                    if (statusText.isNotBlank()) {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (selectedPhotoVariant == 0 && res?.wasCutOut == true) AtelierSage else colorScheme.secondary
+                        )
+                    }
+                    if (res?.wasCutOut == true || cropCard != null) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (res?.wasCutOut == true) {
+                                FilterChip(
+                                    selected = selectedPhotoVariant == 0,
+                                    onClick = { selectedPhotoVariant = 0 },
+                                    label = { Text("Scontorno", style = MaterialTheme.typography.labelMedium) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ContentCut,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = colorScheme.primary,
+                                        selectedLabelColor = colorScheme.onPrimary,
+                                        selectedLeadingIconColor = colorScheme.tertiary,
+                                        containerColor = colorScheme.surface
+                                    )
+                                )
+                            }
+                            if (cropCard != null) {
+                                FilterChip(
+                                    selected = selectedPhotoVariant == 1,
+                                    onClick = { selectedPhotoVariant = 1 },
+                                    label = { Text("Ritaglio card", style = MaterialTheme.typography.labelMedium) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Crop,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = colorScheme.primary,
+                                        selectedLabelColor = colorScheme.onPrimary,
+                                        selectedLeadingIconColor = colorScheme.tertiary,
+                                        containerColor = colorScheme.surface
+                                    )
+                                )
+                            }
+                            if (res != null) {
+                                FilterChip(
+                                    selected = selectedPhotoVariant == 2,
+                                    onClick = { selectedPhotoVariant = 2 },
+                                    label = { Text("Originale", style = MaterialTheme.typography.labelMedium) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = colorScheme.primary,
+                                        selectedLabelColor = colorScheme.onPrimary,
+                                        containerColor = colorScheme.surface
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Confirmation / uncertainty banner for partial, closeup, worn, or low-confidence reads
+                if (visionDraft != null && !visionLoading) {
+                    val needsReview = visionDraft.visibility != GarmentVisibility.FULL ||
+                        visionDraft.uncertainFields.isNotEmpty() ||
+                        visionDraft.confidence < 75
+                    if (needsReview) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = colorScheme.surface,
+                            border = BorderStroke(1.dp, colorScheme.secondary.copy(alpha = 0.45f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.WarningAmber,
+                                        contentDescription = null,
+                                        tint = colorScheme.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "${visionDraft.visibility.labelIt} · Affidabilità ${visionDraft.confidence}%",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colorScheme.onSurface
+                                    )
+                                }
+                                if (visionDraft.visibilityNote.isNotBlank()) {
+                                    Text(
+                                        text = visionDraft.visibilityNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (visionDraft.uncertainFields.isNotEmpty()) {
+                                    Text(
+                                        text = "Da confermare: ${visionDraft.uncertainFields.joinToString(" · ")}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colorScheme.secondary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Verified,
+                                contentDescription = null,
+                                tint = AtelierSage,
+                                modifier = Modifier.size(15.dp)
                             )
-                            FilterChip(
-                                selected = !useCutoutVersion,
-                                onClick = { useCutoutVersion = false },
-                                label = { Text("ORIGINALE", style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ArchitecturalInk,
-                                    selectedLabelColor = OpticalWhite,
-                                    containerColor = OpticalWhite
-                                )
+                            Text(
+                                text = "Riconoscimento ${visionDraft.confidence}% · Pronto da salvare",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AtelierSage
                             )
                         }
                     }
@@ -362,10 +582,10 @@ fun AddGarmentSheetContent(
                             }
                         },
                         enabled = !visionLoading && !cutoutLoading,
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ArchitecturalInk,
-                            contentColor = OpticalWhite
+                            containerColor = colorScheme.primary,
+                            contentColor = colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -375,18 +595,18 @@ fun AddGarmentSheetContent(
                         if (cutoutLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                color = ChampagneGold,
+                                color = colorScheme.tertiary,
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.AddAPhoto,
                                 contentDescription = null,
-                                tint = ChampagneGold,
+                                tint = colorScheme.tertiary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("SCATTA FOTO", style = MaterialTheme.typography.labelSmall)
+                            Text("Scatta foto", style = MaterialTheme.typography.labelLarge)
                         }
                     }
 
@@ -397,8 +617,8 @@ fun AddGarmentSheetContent(
                             )
                         },
                         enabled = !visionLoading && !cutoutLoading,
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, TuscanBronze),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, colorScheme.secondary),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -407,18 +627,18 @@ fun AddGarmentSheetContent(
                         if (visionLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                color = TuscanBronze,
+                                color = colorScheme.secondary,
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.AutoAwesome,
                                 contentDescription = null,
-                                tint = TuscanBronze,
+                                tint = colorScheme.secondary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("GALLERIA", style = MaterialTheme.typography.labelSmall, color = ArchitecturalInk)
+                            Text("Galleria", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSurface)
                         }
                     }
                 }
@@ -427,7 +647,7 @@ fun AddGarmentSheetContent(
                     Text(
                         text = visionError,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = colorScheme.error
                     )
                 }
             }

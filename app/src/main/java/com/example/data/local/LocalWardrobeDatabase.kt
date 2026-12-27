@@ -15,6 +15,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.Garment
 import com.example.model.OutfitCalendarEntry
+import com.example.model.SavedOutfit
+import com.example.model.UserStyleProfile
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.Flow
 import java.util.Date
@@ -298,17 +300,179 @@ interface LocalCalendarDao {
     suspend fun deleteAllForUser(userId: String)
 }
 
+@Entity(tableName = "local_style_profiles")
+data class LocalStyleProfileEntity(
+    @PrimaryKey val userId: String,
+    val displayName: String,
+    val email: String?,
+    val season: String,
+    val silhouette: String,
+    val mannequinModel: String,
+    val city: String,
+    val dailyReminderEnabled: Boolean,
+    val dailyReminderHour: Int,
+    val dailyReminderMinute: Int,
+    val fiberRestAlertsEnabled: Boolean,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+) {
+    fun toModel(): UserStyleProfile = UserStyleProfile(
+        id = userId,
+        userId = userId,
+        displayName = displayName,
+        email = email,
+        season = season,
+        silhouette = silhouette,
+        mannequinModel = mannequinModel,
+        city = city,
+        dailyReminderEnabled = dailyReminderEnabled,
+        dailyReminderHour = dailyReminderHour,
+        dailyReminderMinute = dailyReminderMinute,
+        fiberRestAlertsEnabled = fiberRestAlertsEnabled,
+        createdAt = Timestamp(Date(createdAtMillis)),
+        updatedAt = Timestamp(Date(updatedAtMillis))
+    )
+
+    companion object {
+        fun fromModel(profile: UserStyleProfile, fallbackUserId: String = profile.userId): LocalStyleProfileEntity {
+            val now = System.currentTimeMillis()
+            val uid = profile.userId.ifBlank { fallbackUserId }
+            return LocalStyleProfileEntity(
+                userId = uid,
+                displayName = profile.displayName.trim().ifBlank { "Ospite Atelier" }.take(80),
+                email = profile.email?.trim()?.take(120)?.takeIf { it.isNotBlank() },
+                season = profile.season,
+                silhouette = profile.silhouette,
+                mannequinModel = profile.mannequinModel,
+                city = profile.city.trim().ifBlank { "Milano" }.take(80),
+                dailyReminderEnabled = profile.dailyReminderEnabled,
+                dailyReminderHour = profile.dailyReminderHour.coerceIn(0, 23),
+                dailyReminderMinute = profile.dailyReminderMinute.coerceIn(0, 59),
+                fiberRestAlertsEnabled = profile.fiberRestAlertsEnabled,
+                createdAtMillis = profile.createdAt?.toDate()?.time ?: now,
+                updatedAtMillis = profile.updatedAt?.toDate()?.time ?: now
+            )
+        }
+    }
+}
+
+@Entity(
+    tableName = "local_saved_outfits",
+    indices = [
+        Index(value = ["userId"])
+    ]
+)
+data class LocalSavedOutfitEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val title: String,
+    val occasion: String,
+    val garmentIdsCsv: String,
+    val harmonyScore: Int,
+    val harmonyType: String,
+    val weatherSummary: String,
+    val stylistNote: String,
+    val wornCount: Int,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+) {
+    fun toModel(): SavedOutfit = SavedOutfit(
+        id = id,
+        userId = userId,
+        title = title,
+        occasion = occasion,
+        garmentIds = garmentIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+        harmonyScore = harmonyScore,
+        harmonyType = harmonyType,
+        weatherSummary = weatherSummary,
+        stylistNote = stylistNote,
+        wornCount = wornCount,
+        createdAt = Timestamp(Date(createdAtMillis)),
+        updatedAt = Timestamp(Date(updatedAtMillis))
+    )
+
+    companion object {
+        fun fromModel(outfit: SavedOutfit, fallbackUserId: String = outfit.userId): LocalSavedOutfitEntity {
+            val now = System.currentTimeMillis()
+            val uid = outfit.userId.ifBlank { fallbackUserId }
+            return LocalSavedOutfitEntity(
+                id = outfit.id,
+                userId = uid,
+                title = outfit.title.trim().ifBlank { "Look Atelier" }.take(100),
+                occasion = outfit.occasion.trim().ifBlank { "Quotidiano Sartoriale" }.take(60),
+                garmentIdsCsv = outfit.garmentIds.filter { it.isNotBlank() }.distinct().take(10).joinToString(","),
+                harmonyScore = outfit.harmonyScore.coerceIn(0, 100),
+                harmonyType = outfit.harmonyType.trim().ifBlank { "Neutro Architettonico" }.take(50),
+                weatherSummary = outfit.weatherSummary.trim().take(120),
+                stylistNote = outfit.stylistNote.trim().take(500),
+                wornCount = outfit.wornCount.coerceIn(0, 10_000),
+                createdAtMillis = outfit.createdAt?.toDate()?.time ?: now,
+                updatedAtMillis = outfit.updatedAt?.toDate()?.time ?: now
+            )
+        }
+    }
+}
+
+@Dao
+interface LocalProfileDao {
+    @Query("SELECT * FROM local_style_profiles WHERE userId = :userId LIMIT 1")
+    fun observeProfile(userId: String): Flow<LocalStyleProfileEntity?>
+
+    @Query("SELECT * FROM local_style_profiles WHERE userId = :userId LIMIT 1")
+    suspend fun getProfileOnce(userId: String): LocalStyleProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProfile(entity: LocalStyleProfileEntity)
+
+    @Query("DELETE FROM local_style_profiles WHERE userId = :userId")
+    suspend fun deleteProfileForUser(userId: String)
+}
+
+@Dao
+interface LocalOutfitDao {
+    @Query("SELECT * FROM local_saved_outfits WHERE userId = :userId ORDER BY createdAtMillis DESC")
+    fun observeOutfitsForUser(userId: String): Flow<List<LocalSavedOutfitEntity>>
+
+    @Query("SELECT * FROM local_saved_outfits WHERE userId = :userId ORDER BY createdAtMillis DESC")
+    suspend fun getOutfitsForUserOnce(userId: String): List<LocalSavedOutfitEntity>
+
+    @Query("SELECT * FROM local_saved_outfits WHERE id = :outfitId AND userId = :userId LIMIT 1")
+    suspend fun getOutfitById(outfitId: String, userId: String): LocalSavedOutfitEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOutfit(entity: LocalSavedOutfitEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<LocalSavedOutfitEntity>)
+
+    @Query(
+        "UPDATE local_saved_outfits SET wornCount = wornCount + 1, updatedAtMillis = :nowMillis " +
+            "WHERE id = :outfitId AND userId = :userId"
+    )
+    suspend fun incrementWornCount(outfitId: String, userId: String, nowMillis: Long)
+
+    @Query("DELETE FROM local_saved_outfits WHERE id = :outfitId AND userId = :userId")
+    suspend fun deleteOutfit(outfitId: String, userId: String)
+
+    @Query("DELETE FROM local_saved_outfits WHERE userId = :userId")
+    suspend fun deleteAllForUser(userId: String)
+}
+
 @Database(
     entities = [
         LocalGarmentEntity::class,
-        OutfitCalendarEntryEntity::class
+        OutfitCalendarEntryEntity::class,
+        LocalStyleProfileEntity::class,
+        LocalSavedOutfitEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class LocalWardrobeDatabase : RoomDatabase() {
     abstract fun localGarmentDao(): LocalGarmentDao
     abstract fun localCalendarDao(): LocalCalendarDao
+    abstract fun localProfileDao(): LocalProfileDao
+    abstract fun localOutfitDao(): LocalOutfitDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -334,6 +498,48 @@ abstract class LocalWardrobeDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `local_style_profiles` (" +
+                        "`userId` TEXT NOT NULL, " +
+                        "`displayName` TEXT NOT NULL, " +
+                        "`email` TEXT, " +
+                        "`season` TEXT NOT NULL, " +
+                        "`silhouette` TEXT NOT NULL, " +
+                        "`mannequinModel` TEXT NOT NULL, " +
+                        "`city` TEXT NOT NULL, " +
+                        "`dailyReminderEnabled` INTEGER NOT NULL, " +
+                        "`dailyReminderHour` INTEGER NOT NULL, " +
+                        "`dailyReminderMinute` INTEGER NOT NULL, " +
+                        "`fiberRestAlertsEnabled` INTEGER NOT NULL, " +
+                        "`createdAtMillis` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`userId`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `local_saved_outfits` (" +
+                        "`id` TEXT NOT NULL, " +
+                        "`userId` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`occasion` TEXT NOT NULL, " +
+                        "`garmentIdsCsv` TEXT NOT NULL, " +
+                        "`harmonyScore` INTEGER NOT NULL, " +
+                        "`harmonyType` TEXT NOT NULL, " +
+                        "`weatherSummary` TEXT NOT NULL, " +
+                        "`stylistNote` TEXT NOT NULL, " +
+                        "`wornCount` INTEGER NOT NULL, " +
+                        "`createdAtMillis` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_local_saved_outfits_userId` " +
+                        "ON `local_saved_outfits` (`userId`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: LocalWardrobeDatabase? = null
 
@@ -344,7 +550,7 @@ abstract class LocalWardrobeDatabase : RoomDatabase() {
                     LocalWardrobeDatabase::class.java,
                     "vestia_local_wardrobe.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

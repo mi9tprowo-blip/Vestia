@@ -264,6 +264,90 @@ data class DailyLookRecommendation(
     val editorialRationale: String
 )
 
+enum class GarmentCaptureMode(
+    val labelIt: String,
+    val hintIt: String
+) {
+    SINGLE("Singolo", "Capo intero su gruccia o piano"),
+    WORN("Indossato", "Foto indossata: rileva più capi"),
+    CLOSEUP("Dettaglio", "Tessuto o inquadratura parziale");
+
+    companion object {
+        fun fromRaw(raw: String?): GarmentCaptureMode =
+            entries.firstOrNull { it.name == raw?.trim()?.uppercase() } ?: SINGLE
+    }
+}
+
+enum class GarmentVisibility(val labelIt: String) {
+    FULL("Intero"),
+    PARTIAL("Parziale"),
+    CLOSEUP_FABRIC("Dettaglio tessuto"),
+    WORN_ON_PERSON("Indossato");
+
+    fun prefersCroppedCard(): Boolean = this != FULL
+
+    companion object {
+        fun fromRaw(raw: String?): GarmentVisibility {
+            val key = raw?.trim()?.uppercase()?.replace('-', '_')?.replace(' ', '_') ?: return FULL
+            return entries.firstOrNull { it.name == key } ?: when (key) {
+                "HALF", "CROPPED", "CUT", "PARZIALE", "META", "A_META" -> PARTIAL
+                "CLOSEUP", "FABRIC", "DETAIL", "MACRO", "DETTAGLIO", "TESSUTO" -> CLOSEUP_FABRIC
+                "WORN", "ON_PERSON", "SELFIE", "INDOSSATO" -> WORN_ON_PERSON
+                else -> FULL
+            }
+        }
+    }
+}
+
+data class CropPixelBounds(
+    val left: Int,
+    val top: Int,
+    val width: Int,
+    val height: Int
+)
+
+/**
+ * Normalized bounding box inside an image with coordinates in [0f, 1f].
+ */
+data class NormalizedCropBox(
+    val ymin: Float,
+    val xmin: Float,
+    val ymax: Float,
+    val xmax: Float
+) {
+    fun normalizedOrNull(minSideFraction: Float = 0.08f): NormalizedCropBox? {
+        if (!ymin.isFinite() || !xmin.isFinite() || !ymax.isFinite() || !xmax.isFinite()) return null
+        val y1 = minOf(ymin, ymax).coerceIn(0f, 1f)
+        val y2 = maxOf(ymin, ymax).coerceIn(0f, 1f)
+        val x1 = minOf(xmin, xmax).coerceIn(0f, 1f)
+        val x2 = maxOf(xmin, xmax).coerceIn(0f, 1f)
+        if ((y2 - y1) < minSideFraction || (x2 - x1) < minSideFraction) return null
+        return NormalizedCropBox(ymin = y1, xmin = x1, ymax = y2, xmax = x2)
+    }
+
+    fun isNearlyFullFrame(tolerance: Float = 0.04f): Boolean =
+        ymin <= tolerance && xmin <= tolerance && ymax >= (1f - tolerance) && xmax >= (1f - tolerance)
+
+    fun toPixelBounds(
+        imageWidth: Int,
+        imageHeight: Int,
+        paddingFraction: Float = 0.04f
+    ): CropPixelBounds? {
+        if (imageWidth <= 0 || imageHeight <= 0) return null
+        val clean = normalizedOrNull() ?: return null
+        val padY = (clean.ymax - clean.ymin) * paddingFraction
+        val padX = (clean.xmax - clean.xmin) * paddingFraction
+        val left = ((clean.xmin - padX).coerceIn(0f, 1f) * imageWidth).toInt().coerceIn(0, imageWidth - 1)
+        val top = ((clean.ymin - padY).coerceIn(0f, 1f) * imageHeight).toInt().coerceIn(0, imageHeight - 1)
+        val right = ((clean.xmax + padX).coerceIn(0f, 1f) * imageWidth).toInt().coerceIn(left + 1, imageWidth)
+        val bottom = ((clean.ymax + padY).coerceIn(0f, 1f) * imageHeight).toInt().coerceIn(top + 1, imageHeight)
+        val w = right - left
+        val h = bottom - top
+        if (w < 24 || h < 24) return null
+        return CropPixelBounds(left = left, top = top, width = w, height = h)
+    }
+}
+
 data class GarmentVisionDraft(
     val name: String,
     val category: GarmentCategory,
@@ -276,8 +360,22 @@ data class GarmentVisionDraft(
     val thermalWeight: Int,
     val careGuide: String,
     val editorialNotes: String,
-    val styleTags: List<String> = emptyList()
+    val styleTags: List<String> = emptyList(),
+    val visibility: GarmentVisibility = GarmentVisibility.FULL,
+    val confidence: Int = 85,
+    val cropBox: NormalizedCropBox? = null,
+    val uncertainFields: List<String> = emptyList(),
+    val visibilityNote: String = ""
 )
+
+data class GarmentVisionAnalysisResult(
+    val items: List<GarmentVisionDraft>,
+    val captureMode: GarmentCaptureMode = GarmentCaptureMode.SINGLE,
+    val sceneNote: String = ""
+) {
+    val primaryItem: GarmentVisionDraft?
+        get() = items.firstOrNull()
+}
 
 enum class ShoppingVerdictLevel(val labelIt: String) {
     CONSIGLIATO("CONSIGLIATO"),
